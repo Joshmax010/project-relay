@@ -1,21 +1,54 @@
 {
   "name": "@local/project-relay-hooks",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.3.0",
+  "private": false,
   "type": "module",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
-    "index.js",
+    "LICENSE",
+    "README.md",
+    "SKILL.md",
+    "assets/**/*",
     "cordis.patch.yml",
+    "icon.svg",
+    "index.js",
     "locale/*.json",
-    "README.md"
+    "references/**/*",
+    "scripts/**/*"
   ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "description": "DSH plugin for Project Relay: automatically capture session cards at turn stops and stages",
+  "author": "Josh",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Joshmax010/project-relay.git"
+  },
+  "homepage": "https://github.com/Joshmax010/project-relay#readme",
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "plugin",
+    "relay",
+    "session",
+    "git",
+    "project-memory"
+  ],
+  "engines": {
+    "node": ">=18.0.0",
+    "dsh": ">=0.2.0"
+  },
+  "dsh.compatibility": {
+    "dshReleases": [
+      "0.2.0",
+      "0.2.1",
+      "0.2.2"
+    ]
   }
 }

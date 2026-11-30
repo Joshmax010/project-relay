@@ -3,9 +3,15 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { Schema } from 'schemastery'
 
 function findRelayScript(cwd) {
+  // Get the directory containing this plugin (self-contained)
+  const __dirname = new URL('.', import.meta.url).pathname
   const candidates = [
+    // Plugin-bundled relay.py (self-contained, priority 1)
+    path.join(__dirname, 'scripts', 'relay.py'),
+    // User-installed skill directory (backward compat)
     path.join(cwd, '.dsh', 'skills', 'project-relay', 'scripts', 'relay.py'),
     path.join(cwd, '.agents', 'skills', 'project-relay', 'scripts', 'relay.py'),
     path.join(os.homedir(), '.dsh', 'skills', 'project-relay', 'scripts', 'relay.py'),
@@ -90,6 +96,12 @@ async function runRelay(ctx, cwd, args, text, cardFlag = '--card-file') {
     }
   }
 }
+
+// Plugin configuration schema
+export const Config = Schema.object({
+  agent: Schema.string().default('deepseek-harness').description('Agent name for session card attribution'),
+  stageEveryTurns: Schema.number().min(1).max(100).default(10).description('Stage a checkpoint card every N turns'),
+})
 
 export function apply(ctx, config = {}) {
   const agent = config.agent || 'deepseek-harness'
