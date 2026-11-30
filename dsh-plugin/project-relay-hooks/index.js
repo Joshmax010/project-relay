@@ -3,14 +3,57 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { Schema } from 'schemastery'
+import { fileURLToPath } from 'node:url'
+
+// schemastery is a peer dependency supplied by the DSH host. Resolution can
+// still miss (a checkout without node_modules, a host that moved the package),
+// so the plugin degrades to a tiny compatible shim instead of failing to load.
+async function loadSchema() {
+  for (const specifier of ['@deepseek-ai/schemastery', 'schemastery']) {
+    try {
+      const mod = await import(specifier)
+      const Schema = mod.default ?? mod
+      if (Schema && typeof Schema.object === 'function') return Schema
+    } catch {}
+  }
+  return shimSchema()
+}
+
+// Minimal subset of the schemastery builder used by this plugin's Config:
+// object(), string(), number(), default(), min(), max(), description().
+function shimSchema() {
+  const builder = (coerce) => {
+    const self = {
+      meta: {},
+      default(value) { self.meta.default = value; return self },
+      min(value) { self.meta.min = value; return self },
+      max(value) { self.meta.max = value; return self },
+      description(value) { self.meta.description = value; return self },
+      toString() { return 'schema' },
+      __coerce: coerce,
+    }
+    return self
+  }
+  const Schema = {
+    object(shape) {
+      return { ...builder(() => ({})), shape, __object: true }
+    },
+    string: () => builder((value) => (typeof value === 'string' ? value : undefined)),
+    number: () => builder((value) => (typeof value === 'number' ? value : undefined)),
+  }
+  return Schema
+}
+
+const Schema = await loadSchema()
+
+// Resolve this plugin's own directory. fileURLToPath is required on Windows:
+// URL.pathname yields "/D:/dir%20name/", which is not a filesystem path.
+const PLUGIN_DIR = fileURLToPath(new URL('.', import.meta.url))
 
 function findRelayScript(cwd) {
-  // Get the directory containing this plugin (self-contained)
-  const __dirname = new URL('.', import.meta.url).pathname
   const candidates = [
     // Plugin-bundled relay.py (self-contained, priority 1)
-    path.join(__dirname, 'scripts', 'relay.py'),
+    path.join(PLUGIN_DIR, 'scripts', 'relay.py'),
     // User-installed skill directory (backward compat)
     path.join(cwd, '.dsh', 'skills', 'project-relay', 'scripts', 'relay.py'),
     path.join(cwd, '.agents', 'skills', 'project-relay', 'scripts', 'relay.py'),

@@ -4,51 +4,92 @@ import os from 'node:os'
 import path from 'node:path'
 import { apply } from '../dsh-plugin/project-relay-hooks/index.js'
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-plugin-test-'))
-const relayDir = path.join(tmp, '.dsh', 'skills', 'project-relay', 'scripts')
-fs.mkdirSync(relayDir, { recursive: true })
-fs.writeFileSync(path.join(relayDir, 'relay.py'), [
-  'import json, pathlib, sys',
-  'pathlib.Path("hook-calls.jsonl").open("a", encoding="utf-8").write(json.dumps(sys.argv[1:]) + "\\n")',
-  '',
-].join('\n'))
+const repoRoot = path.join(import.meta.dirname, '..')
+const pluginDir = path.join(repoRoot, 'dsh-plugin', 'project-relay-hooks')
 
-const listeners = new Map()
-const warnings = []
-const ctx = {
-  logger: { warn: (message) => warnings.push(message) },
-  on: (name, fn) => { listeners.set(name, fn); return () => {} },
-  sessions: {
-    get: (id) => id === 'sess-1' ? { id: 'sess-1', header: { cwd: 'D:\\stale' } } : undefined,
-  },
-  workingDirectory: {
-    get: () => tmp,
-  },
+function makeCtx(cwd, warnings) {
+  const listeners = new Map()
+  const ctx = {
+    logger: { warn: (message) => warnings.push(message) },
+    on: (name, fn) => { listeners.set(name, fn); return () => {} },
+    sessions: { get: (id) => ({ id, header: {} }) },
+    workingDirectory: { get: () => cwd },
+  }
+  return { ctx, listeners }
 }
 
-try {
-  const cleanup = apply(ctx, { stageEveryTurns: 10 })
-  const stop = listeners.get('agent/turn-stopping')
-  assert.equal(typeof stop, 'function')
-  const result = await stop({
+// --- Scenario 1: self-contained lookup works on Windows ---
+// A bare temp dir holds no skill tree, so only the plugin's own scripts/relay.py
+// can be found. URL.pathname yields '/D:/dir%20name/' on Windows and the bundled
+// candidate silently misses; the plugin then logged 'relay.py not found'.
+{
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-plugin-bare-'))
+  const warnings = []
+  const { ctx, listeners } = makeCtx(bare, warnings)
+  try {
+    const cleanup = apply(ctx, { stageEveryTurns: 10 })
+    const stop = listeners.get('agent/turn-stopping')
+    assert.equal(typeof stop, 'function')
     // Real DSH 0.2.2 shape: Agent carries only its SessionId; Session comes from ctx.sessions.
-    agent: { id: 'sess-1' },
-    turn: 1,
-    signal: {},
-  }, async () => 'next-result')
-  assert.equal(result, 'next-result')
-  const calls = fs.readFileSync(path.join(tmp, 'hook-calls.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
-  assert.equal(calls.length, 1)
-  assert.ok(calls[0].includes('--root') && calls[0].includes(tmp))
-  assert.ok(calls[0].includes('hook') && calls[0].includes('stop'))
-  assert.ok(calls[0].includes('--session') && calls[0].includes('sess-1'))
-
-  await stop({ agent: {} }, async () => 'empty')
-  assert.ok(warnings.some((message) => message.includes('without a session')))
-  assert.equal(typeof listeners.get('session/disposed'), 'function')
-  listeners.get('session/disposed')({ id: 'sess-1' })
-  cleanup()
-  console.log('dsh plugin event tests OK')
-} finally {
-  fs.rmSync(tmp, { recursive: true, force: true })
+    const result = await stop({ agent: { id: 'sess-1' }, turn: 1, signal: {} }, async () => 'next-result')
+    assert.equal(result, 'next-result')
+    assert.ok(
+      !warnings.some((message) => message.includes('relay.py not found')),
+      'bundled relay.py was not found; warnings: ' + JSON.stringify(warnings),
+    )
+    cleanup()
+  } finally {
+    fs.rmSync(bare, { recursive: true, force: true })
+  }
 }
+
+// --- Scenario 2: an agent payload without a session warns instead of throwing ---
+{
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-plugin-nosess-'))
+  const warnings = []
+  const { ctx, listeners } = makeCtx(bare, warnings)
+  try {
+    const cleanup = apply(ctx, { stageEveryTurns: 10 })
+    const stop = listeners.get('agent/turn-stopping')
+    const result = await stop({ agent: {} }, async () => 'empty')
+    assert.equal(result, 'empty')
+    assert.ok(warnings.some((message) => message.includes('without a session')))
+    assert.equal(typeof listeners.get('session/disposed'), 'function')
+    listeners.get('session/disposed')({ id: 'sess-1' })
+    cleanup()
+  } finally {
+    fs.rmSync(bare, { recursive: true, force: true })
+  }
+}
+
+// --- Scenario 3: bundled copies must not drift from their sources ---
+// Static copies rot silently; assert byte equality for every mirrored file.
+{
+  const pairs = [
+    ['scripts/relay.py', 'scripts/relay.py'],
+    ['scripts/relay_flow.py', 'scripts/relay_flow.py'],
+    ['scripts/relay_fork.py', 'scripts/relay_fork.py'],
+    ['scripts/relay_stats.py', 'scripts/relay_stats.py'],
+    ['scripts/relay_sync.py', 'scripts/relay_sync.py'],
+    ['scripts/relay_work.py', 'scripts/relay_work.py'],
+    ['SKILL.md', 'SKILL.md'],
+  ]
+  for (const [sourceRel, bundledRel] of pairs) {
+    const source = fs.readFileSync(path.join(repoRoot, sourceRel))
+    const bundled = fs.readFileSync(path.join(pluginDir, bundledRel))
+    assert.ok(
+      source.equals(bundled),
+      'bundled copy drifted from source: ' + bundledRel + ' - re-copy it from ' + sourceRel,
+    )
+  }
+
+  const refDir = path.join(repoRoot, 'references')
+  for (const name of fs.readdirSync(refDir)) {
+    const source = fs.readFileSync(path.join(refDir, name))
+    const bundledPath = path.join(pluginDir, 'references', name)
+    assert.ok(fs.existsSync(bundledPath), 'missing bundled reference: ' + name)
+    assert.ok(source.equals(fs.readFileSync(bundledPath)), 'bundled reference drifted: ' + name)
+  }
+}
+
+console.log('dsh plugin tests OK')

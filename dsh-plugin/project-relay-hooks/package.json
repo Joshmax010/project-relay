@@ -3,28 +3,8 @@
   "version": "0.3.0",
   "private": false,
   "type": "module",
-  "exports": {
-    ".": "./index.js",
-    "./locale/*.json": "./locale/*.json"
-  },
-  "files": [
-    "LICENSE",
-    "README.md",
-    "SKILL.md",
-    "assets/**/*",
-    "cordis.patch.yml",
-    "icon.svg",
-    "index.js",
-    "locale/*.json",
-    "references/**/*",
-    "scripts/**/*"
-  ],
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    }
-  },
   "description": "DSH plugin for Project Relay: automatically capture session cards at turn stops and stages",
+  "icon": "./icon.svg",
   "author": "Josh",
   "repository": {
     "type": "git",
@@ -42,13 +22,38 @@
   ],
   "engines": {
     "node": ">=18.0.0",
-    "dsh": ">=0.2.0"
+    "dsh": ">=0.2.0-rc.2 || >=0.2.1-rc.2 || >=0.2.2-rc.1 || >=0.2.3-alpha.3"
   },
-  "dsh.compatibility": {
-    "dshReleases": [
-      "0.2.0",
-      "0.2.1",
-      "0.2.2"
-    ]
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "assets/**/*",
+    "cordis.patch.yml",
+    "icon.svg",
+    "index.js",
+    "LICENSE",
+    "locale/*.json",
+    "README.md",
+    "references/**/*",
+    "scripts/**/*",
+    "SKILL.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.0-rc.2+": "compatible",
+        "0.2.1-rc.2+": "compatible",
+        "0.2.2-rc.1+": "compatible",
+        "0.2.3-alpha.3+": "compatible"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.2 || >=3.18.6-alpha.2 <4.0.0"
   }
 }
