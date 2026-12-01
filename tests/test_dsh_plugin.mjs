@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { apply } from '../dsh-plugin/project-relay-hooks/index.js'
 
-const repoRoot = path.join(import.meta.dirname, '..')
+// import.meta.dirname needs Node 20.11+, but the package supports Node 18.
+const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const pluginDir = path.join(repoRoot, 'dsh-plugin', 'project-relay-hooks')
 
 function makeCtx(cwd, warnings) {
@@ -73,6 +75,7 @@ function makeCtx(cwd, warnings) {
     ['scripts/relay_sync.py', 'scripts/relay_sync.py'],
     ['scripts/relay_work.py', 'scripts/relay_work.py'],
     ['SKILL.md', 'SKILL.md'],
+    ['LICENSE', 'LICENSE'],
   ]
   for (const [sourceRel, bundledRel] of pairs) {
     const source = fs.readFileSync(path.join(repoRoot, sourceRel))
@@ -90,6 +93,37 @@ function makeCtx(cwd, warnings) {
     assert.ok(fs.existsSync(bundledPath), 'missing bundled reference: ' + name)
     assert.ok(source.equals(fs.readFileSync(bundledPath)), 'bundled reference drifted: ' + name)
   }
+}
+
+
+// --- Scenario 4: Config rejects values relay cannot honour ---
+// A fractional interval silently became 10, and an agent id with a space made
+// every hook subprocess fail. Both must be rejected at config time.
+{
+  const mod = await import('../dsh-plugin/project-relay-hooks/index.js')
+  const Config = mod.Config
+  const resolve = (value) => {
+    try {
+      const out = typeof Config.resolve === 'function' ? Config.resolve(value) : Config(value)
+      return { ok: true, value: out }
+    } catch (error) {
+      return { ok: false, error: String(error.message || error) }
+    }
+  }
+
+  const defaults = resolve({})
+  assert.ok(defaults.ok, 'defaults must resolve')
+  assert.equal(defaults.value.agent, 'deepseek-harness')
+  assert.equal(defaults.value.stageEveryTurns, 10)
+
+  assert.equal(resolve({ stageEveryTurns: 2.5 }).ok, false, 'fractional interval must be rejected')
+  assert.equal(resolve({ stageEveryTurns: 0 }).ok, false, 'zero interval must be rejected')
+  assert.equal(resolve({ stageEveryTurns: 101 }).ok, false, 'interval above 100 must be rejected')
+  assert.equal(resolve({ stageEveryTurns: 5 }).ok, true, 'valid interval must be accepted')
+
+  assert.equal(resolve({ agent: 'bad name' }).ok, false, 'agent id with a space must be rejected')
+  assert.equal(resolve({ agent: '-leading' }).ok, false, 'agent id starting with a dash must be rejected')
+  assert.equal(resolve({ agent: 'good-name_1' }).ok, true, 'valid agent id must be accepted')
 }
 
 console.log('dsh plugin tests OK')

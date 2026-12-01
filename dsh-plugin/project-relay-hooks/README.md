@@ -45,7 +45,19 @@ Once installed, the plugin automatically:
 
 ### Manual Commands
 
-After the plugin is installed, you can use Project Relay CLI commands:
+The plugin ships a `relay` command shim (`bin/relay.js`) that forwards to the
+bundled `scripts/relay.py`, so no separate Python install is required. Two ways
+to run it:
+
+**1. Through the plugin's own bin** (works right after `dsh plugin add`):
+
+```bash
+node <plugin-dir>/bin/relay.js init
+node <plugin-dir>/bin/relay.js resume
+node <plugin-dir>/bin/relay.js doctor
+```
+
+**2. As a bare `relay` command**, if your package manager linked the bin:
 
 ```bash
 relay init              # Initialize a project archive
@@ -56,6 +68,10 @@ relay import-zip        # Import archive from zip
 relay hook stop         # (called by plugin at turn stop)
 relay hook stage        # (called by plugin at stage intervals)
 ```
+
+The shim needs Python 3.8+ on `PATH`. Set `DSH_PYTHON` to point at a specific
+interpreter. If you prefer a standalone CLI, `pip install project-relay` also
+provides `relay`.
 
 For full CLI docs, see [SKILL.md](./SKILL.md).
 
