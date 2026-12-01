@@ -1,9 +1,176 @@
-# Project Relay DSH hooks
+# project-relay-hooks
 
-把 Project Relay 的 Stop / 阶段写卡接到 DSH 事件。插件监听 `agent/turn-stopping`（agent 循环停下那一刻，即 Stop 钩子的时刻）和 `session/event` 的 `turn/end`：前者调用 `relay hook stop`，后者每 `stageEveryTurns` 个完成的 turn 调用 `relay hook stage`。注意不要用 `workspace/session-stop`：那是会话归档落盘之后才派发的事件，平时停下根本不会触发。
+DSH plugin for Project Relay: automatically capture session cards at turn stops and stages.
 
-卡片正文取最近一条 assistant 文本并截到 3000 字符：优先用 `turn/end` 事件自带的正文，事件流里没带时才回退到读一次会话事件日志，不读取其他聊天内容。没有正文时 `relay hook stop` 照常跑（capture / enforce 不跳过），只是不写卡。relay 子进程失败会打到日志，不再静默吞掉。
+## About Project Relay
 
-安装：在 DSH 的 **Plugins > Add plugin** 选择本目录。
+Project Relay is an **agent-aware project memory system** that captures session summaries in Git, enabling agents to:
 
-真实事件字段和排查步骤见 `references/dsh-plugin-integration.md`：DSH 0.2.2 的 `agent` 只保证 `id`，Session 用 `ctx.sessions.get(agent.id)`；当前项目目录用 `ctx.workingDirectory.get(session)`，不要用 `session.header.cwd`。
+- Resume projects across DSH instances, browsers, and conversations
+- Maintain a persistent memory indexed by agent, session, and project
+- Automatically archive conversation cards with cost tracking
+- Exchange project context with other agents and harnesses
+
+The plugin is **self-contained**: it bundles the complete skill runtime (`relay.py`, templates, and documentation), so a single `dsh plugin add` installation gives you the full Project Relay feature set.
+
+## Installation
+
+### Quick Start (DSH 0.2.0+)
+
+Add this plugin to your profile:
+
+```bash
+dsh plugin --profile <profile> add <path/to/plugin>
+```
+
+Or use the DSH UI: **Settings** → **Plugins** → **Add Plugin** → select the plugin directory.
+
+### What This Installs
+
+- **DSH plugin hook**: automatically captures session cards at turn stops and stages
+- **Skill runtime**: `relay.py` and supporting scripts
+- **Documentation**: guides and architecture references in `references/`
+- **Templates**: session card templates in `assets/template-v2/`
+- **Configuration**: default agent name and staging interval
+
+## Usage
+
+### Automatic Session Card Capture
+
+Once installed, the plugin automatically:
+
+1. **At turn stop**: captures the latest assistant message as a session card
+2. **At stage intervals**: creates a checkpoint card every N turns (default: every 10 turns)
+3. **Files**: writes cards to `.project-relay/agents/<agent>/sessions/card-*.md`
+
+### Manual Commands
+
+After the plugin is installed, you can use Project Relay CLI commands:
+
+```bash
+relay init              # Initialize a project archive
+relay resume            # Resume a project; browse sessions and costs
+relay doctor            # Health check: archive integrity, schema version, costs
+relay export-zip        # Export archive as zip
+relay import-zip        # Import archive from zip
+relay hook stop         # (called by plugin at turn stop)
+relay hook stage        # (called by plugin at stage intervals)
+```
+
+For full CLI docs, see [SKILL.md](./SKILL.md).
+
+## Configuration
+
+Configure the plugin in `dsh.profile.yml` or via DSH UI:
+
+```yaml
+bundles:
+  - bundle: '@local/project-relay-hooks'
+    config:
+      agent: deepseek-harness           # Agent name in session cards
+      stageEveryTurns: 10               # Stage interval (turns)
+```
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `agent` | string | `deepseek-harness` | Agent identity in captured cards |
+| `stageEveryTurns` | number | `10` | Create checkpoint card every N turns |
+
+## Technical Details
+
+### Events
+
+The plugin listens to two DSH events:
+
+- **`agent/turn-stopping`**: fires at every turn stop → calls `relay hook stop`
+- **`session/event` (turn/end)**: fires when a turn completes → calls `relay hook stage` on interval
+
+### Session Card Format
+
+Cards are stored as Markdown with JSON header:
+
+```markdown
+---json
+{
+  "version": "1",
+  "seq": 1,
+  "event_id": "turn-123",
+  "captured_at": "2026-11-28T12:34:56Z",
+  "agent": "deepseek-harness",
+  "session": "sess-abc123",
+  "stage": "session-end",
+  "semantic_chars": 450,
+  "char_cap": 3000,
+  "redacted_count": 2
+}
+---
+
+## Session Summary
+
+...card text here...
+```
+
+### Cost Tracking
+
+The plugin records cost metrics in `.project-relay/stats/session-card.jsonl`:
+
+```json
+{"at": "2026-11-28T12:34:56Z", "agent": "deepseek-harness", "event": "session-card", "detail": "card-0001"}
+```
+
+Use `relay resume` to view total costs and monthly soft-cap status (default: 200,000 chars/month).
+
+### Backward Compatibility
+
+The plugin first looks for `relay.py` in its own bundle, then in user skill directories:
+
+1. Plugin bundle: `<plugin>/scripts/relay.py` ✓ (self-contained)
+2. Project: `.dsh/skills/project-relay/scripts/relay.py`
+3. User home: `~/.dsh/skills/project-relay/scripts/relay.py`
+
+## Compatibility
+
+| Feature | DSH 0.2.0 | DSH 0.2.1 | DSH 0.2.2 |
+|---------|-----------|-----------|-----------|
+| Session capture | ✓ | ✓ | ✓ |
+| Stage checkpoints | ✓ | ✓ | ✓ |
+| Cost tracking | ✓ | ✓ | ✓ |
+| Config schema | ✓ | ✓ | ✓ |
+
+## Troubleshooting
+
+### Plugin shows as enabled but no cards are created
+
+1. Check that the plugin loaded on DSH restart:
+   - **Settings** → **Plugins** → verify "Project Relay 钩子" is enabled
+   - Check DSH logs: `dsh logs --profile <profile>`
+
+2. Verify plugin can find `relay.py`:
+   - Check plugin directory structure: should have `scripts/relay.py`
+   - Or ensure `~/.dsh/skills/project-relay/scripts/relay.py` exists
+
+3. Run a test turn and check the archive:
+   - `.project-relay/agents/<agent>/sessions/` should have `card-*.md` files
+
+### "Cannot find relay.py"
+
+Install the full skill in your user skills directory:
+
+```bash
+# Download/unzip the skill release
+unzip project-relay-dsh-skill-v0.3.0.zip -d ~/.dsh/skills/
+
+# Or reinstall the plugin
+dsh plugin --profile <profile> remove @local/project-relay-hooks
+dsh plugin --profile <profile> add <path/to/updated/plugin>
+```
+
+## References
+
+- [Project Relay SKILL.md](./SKILL.md) — full CLI and architecture
+- [DSH Plugin Integration Guide](./references/dsh-plugin-integration.md) — event details and troubleshooting
+- [v2 Architecture](./references/v2-foundation.md) — archive format and design
+
+## License
+
+MIT © Josh
