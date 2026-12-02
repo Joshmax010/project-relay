@@ -1989,8 +1989,16 @@ _SKILL_REQUIRED = ('SKILL.md', 'scripts/relay.py', 'scripts/relay_flow.py',
 
 
 def _plugin_hook_source():
-    """Locate the bundled DSH plugin beside the repo or in pip data files."""
+    """Locate the bundled DSH plugin beside the repo or in pip data files.
+
+    Two layouts reach here:
+      * running from the repo: <repo>/scripts -> <repo>/dsh-plugin/project-relay-hooks
+      * running from the plugin bundle itself: <plugin>/scripts -> <plugin>
+        (the directory is already the plugin root, so nesting it again misses)
+    """
     candidates = [_HERE.parent / 'dsh-plugin' / 'project-relay-hooks']
+    if _HERE.parent.name == 'project-relay-hooks':
+        candidates.append(_HERE.parent)
     for data_root in _data_roots():
         candidates.append(data_root / 'share' / 'project-relay'
                           / 'dsh-plugin' / 'project-relay-hooks')

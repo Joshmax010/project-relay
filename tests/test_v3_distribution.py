@@ -58,6 +58,46 @@ class TestSkillDistribution(V3Base):
                     mock.patch.object(flow.sysconfig, 'get_path', side_effect=fake_get_path):
                 self.assertEqual(plugin.resolve(), flow._plugin_hook_source().resolve())
 
+    def test_plugin_source_resolves_from_plugin_root_layout(self):
+        """Running scripts/ from inside the plugin bundle must find the plugin root.
+
+        <plugin>/scripts/relay.py has _HERE.parent == <plugin>, so nesting
+        'dsh-plugin/project-relay-hooks' again points at a path that does not
+        exist and the recipe install copied no plugin at all.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugin = root / 'project-relay-hooks'
+            scripts = plugin / 'scripts'
+            scripts.mkdir(parents=True)
+            (plugin / 'package.json').write_text('{}', encoding='utf-8')
+
+            with mock.patch.object(flow, '_HERE', scripts),                     mock.patch.object(flow, '_data_roots', return_value=[]):
+                self.assertEqual(plugin.resolve(), flow._plugin_hook_source().resolve())
+
+    def test_release_zip_skips_pycache(self):
+        """Byte-compiled caches must never ship in the release zip."""
+        builder = load_package_builder()
+        plugin = Path(builder.ROOT) / 'dsh-plugin' / 'project-relay-hooks'
+        cache = plugin / 'scripts' / '__pycache__'
+        cache.mkdir(parents=True, exist_ok=True)
+        stale = cache / 'relay.cpython-314.pyc'
+        stale.write_bytes(b'\x00stale')
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                dest = Path(tmp) / 'skill.zip'
+                builder.build(out=dest)
+                with zipfile.ZipFile(dest) as zf:
+                    names = zf.namelist()
+        finally:
+            stale.unlink(missing_ok=True)
+            try:
+                cache.rmdir()
+            except OSError:
+                pass
+        self.assertFalse([n for n in names if '__pycache__' in n or n.endswith('.pyc')],
+                         'release zip must not carry byte-compiled caches')
+
     def test_init_repair_refreshes_manifest_after_schema_upgrade(self):
         root = self.init()
         store = self.store_dir(root)

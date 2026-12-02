@@ -66,6 +66,9 @@ def build(out=None):
     plugin_root = ROOT / 'dsh-plugin' / 'project-relay-hooks'
     if plugin_root.is_dir():
         for p in sorted(plugin_root.rglob('*')):
+            # Byte-compiled caches are build artifacts, never release content.
+            if '__pycache__' in p.parts or p.suffix == '.pyc':
+                continue
             if p.is_file():
                 rel = p.relative_to(plugin_root).as_posix()
                 entries.append((p, 'project-relay/dsh-plugin/project-relay-hooks/' + rel))

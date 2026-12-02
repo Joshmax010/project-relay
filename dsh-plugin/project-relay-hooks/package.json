@@ -29,16 +29,17 @@
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
+    "LICENSE",
+    "README.md",
+    "SKILL.md",
     "assets/**/*",
+    "bin/**/*",
     "cordis.patch.yml",
     "icon.svg",
     "index.js",
-    "LICENSE",
     "locale/*.json",
-    "README.md",
     "references/**/*",
-    "scripts/**/*",
-    "SKILL.md"
+    "scripts/**/*"
   ],
   "dsh": {
     "bundle": {
@@ -55,5 +56,8 @@
   },
   "peerDependencies": {
     "@deepseek-ai/schemastery": "^3.18.2 || >=3.18.6-alpha.2 <4.0.0"
+  },
+  "bin": {
+    "relay": "./bin/relay.js"
   }
 }

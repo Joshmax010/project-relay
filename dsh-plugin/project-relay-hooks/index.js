@@ -19,27 +19,63 @@ async function loadSchema() {
   return shimSchema()
 }
 
-// Minimal subset of the schemastery builder used by this plugin's Config:
-// object(), string(), number(), default(), min(), max(), description().
+// Minimal subset of the schemastery builder used by this plugin's Config. It
+// validates the same constraints as the real package, so a host without
+// schemastery still rejects a bad agent id or a fractional turn interval
+// instead of silently falling back to the defaults.
 function shimSchema() {
-  const builder = (coerce) => {
+  const builder = (kind) => {
     const self = {
       meta: {},
       default(value) { self.meta.default = value; return self },
       min(value) { self.meta.min = value; return self },
       max(value) { self.meta.max = value; return self },
+      step(value) { self.meta.step = value; return self },
+      pattern(re, message) { self.meta.pattern = re; self.meta.patternMessage = message; return self },
       description(value) { self.meta.description = value; return self },
       toString() { return 'schema' },
-      __coerce: coerce,
+      kind,
+      check(value, path) {
+        if (value === undefined) return self.meta.default
+        if (kind === 'string') {
+          if (typeof value !== 'string') throw new Error(path + ' expected string')
+          if (self.meta.pattern && !self.meta.pattern.test(value)) {
+            throw new Error(path + ' ' + (self.meta.patternMessage || 'does not match pattern'))
+          }
+          return value
+        }
+        if (typeof value !== 'number' || Number.isNaN(value)) throw new Error(path + ' expected number')
+        if (self.meta.min !== undefined && value < self.meta.min) throw new Error(path + ' below minimum')
+        if (self.meta.max !== undefined && value > self.meta.max) throw new Error(path + ' above maximum')
+        if (self.meta.step !== undefined) {
+          const step = self.meta.step
+          const base = self.meta.min ?? 0
+          if (Math.abs((value - base) / step - Math.round((value - base) / step)) > 1e-9) {
+            throw new Error(path + ' expected number multiple of ' + step + ' but got ' + value)
+          }
+        }
+        return value
+      },
     }
     return self
   }
   const Schema = {
     object(shape) {
-      return { ...builder(() => ({})), shape, __object: true }
+      const schema = builder('object')
+      schema.shape = shape
+      schema.__object = true
+      schema.resolve = (value) => {
+        const input = value ?? {}
+        const out = {}
+        for (const [key, field] of Object.entries(shape)) {
+          out[key] = field.check(input[key], '$.' + key)
+        }
+        return out
+      }
+      return schema
     },
-    string: () => builder((value) => (typeof value === 'string' ? value : undefined)),
-    number: () => builder((value) => (typeof value === 'number' ? value : undefined)),
+    string: () => builder('string'),
+    number: () => builder('number'),
   }
   return Schema
 }
@@ -141,9 +177,21 @@ async function runRelay(ctx, cwd, args, text, cardFlag = '--card-file') {
 }
 
 // Plugin configuration schema
+// relay only accepts IDs matching [A-Za-z0-9][A-Za-z0-9_-]*; anything else makes
+// every hook subprocess fail, so the schema rejects it up front.
+const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
+
 export const Config = Schema.object({
-  agent: Schema.string().default('deepseek-harness').description('Agent name for session card attribution'),
-  stageEveryTurns: Schema.number().min(1).max(100).default(10).description('Stage a checkpoint card every N turns'),
+  agent: Schema.string()
+    .default('deepseek-harness')
+    .pattern(AGENT_ID, 'agent id must match [A-Za-z0-9][A-Za-z0-9_-]*')
+    .description('Agent name for session card attribution'),
+  stageEveryTurns: Schema.number()
+    .min(1)
+    .max(100)
+    .step(1)
+    .default(10)
+    .description('Stage a checkpoint card every N turns'),
 })
 
 export function apply(ctx, config = {}) {
