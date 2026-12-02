@@ -1,9 +1,7 @@
 """Distribution and archive schema upgrade tests."""
-import importlib.util
 import json
 import sys
 import tempfile
-import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -14,14 +12,6 @@ from v3_helpers import V3Base, relay, flow
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def load_package_builder():
-    spec = importlib.util.spec_from_file_location(
-        'package_dsh_skill', ROOT / 'scripts' / 'package_dsh_skill.py')
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 class TestSkillDistribution(V3Base):
     def test_recipe_install_includes_plugin_and_self_check(self):
         root = self.init()
@@ -30,17 +20,6 @@ class TestSkillDistribution(V3Base):
         skill_dir = Path(info['skill_dir'])
         self.assertTrue((skill_dir / 'dsh-plugin' / 'project-relay-hooks' / 'index.js').is_file())
         self.assertTrue((skill_dir / 'dsh-plugin' / 'project-relay-hooks' / 'package.json').is_file())
-
-    def test_release_zip_includes_plugin(self):
-        builder = load_package_builder()
-        with tempfile.TemporaryDirectory() as tmp:
-            dest = Path(tmp) / 'skill.zip'
-            builder.build(out=dest)
-            with zipfile.ZipFile(dest) as zf:
-                names = set(zf.namelist())
-        self.assertIn('project-relay/SKILL.md', names)
-        self.assertIn('project-relay/dsh-plugin/project-relay-hooks/index.js', names)
-        self.assertIn('project-relay/dsh-plugin/project-relay-hooks/cordis.patch.yml', names)
 
     def test_plugin_source_uses_pip_user_data_root(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -74,29 +53,6 @@ class TestSkillDistribution(V3Base):
 
             with mock.patch.object(flow, '_HERE', scripts),                     mock.patch.object(flow, '_data_roots', return_value=[]):
                 self.assertEqual(plugin.resolve(), flow._plugin_hook_source().resolve())
-
-    def test_release_zip_skips_pycache(self):
-        """Byte-compiled caches must never ship in the release zip."""
-        builder = load_package_builder()
-        plugin = Path(builder.ROOT) / 'dsh-plugin' / 'project-relay-hooks'
-        cache = plugin / 'scripts' / '__pycache__'
-        cache.mkdir(parents=True, exist_ok=True)
-        stale = cache / 'relay.cpython-314.pyc'
-        stale.write_bytes(b'\x00stale')
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                dest = Path(tmp) / 'skill.zip'
-                builder.build(out=dest)
-                with zipfile.ZipFile(dest) as zf:
-                    names = zf.namelist()
-        finally:
-            stale.unlink(missing_ok=True)
-            try:
-                cache.rmdir()
-            except OSError:
-                pass
-        self.assertFalse([n for n in names if '__pycache__' in n or n.endswith('.pyc')],
-                         'release zip must not carry byte-compiled caches')
 
     def test_init_repair_refreshes_manifest_after_schema_upgrade(self):
         root = self.init()

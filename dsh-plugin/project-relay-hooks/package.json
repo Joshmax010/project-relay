@@ -56,8 +56,5 @@
   },
   "peerDependencies": {
     "@deepseek-ai/schemastery": "^3.18.2 || >=3.18.6-alpha.2 <4.0.0"
-  },
-  "bin": {
-    "relay": "./bin/relay.js"
   }
 }

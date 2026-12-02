@@ -45,33 +45,19 @@ Once installed, the plugin automatically:
 
 ### Manual Commands
 
-The plugin ships a `relay` command shim (`bin/relay.js`) that forwards to the
-bundled `scripts/relay.py`, so no separate Python install is required. Two ways
-to run it:
-
-**1. Through the plugin's own bin** (works right after `dsh plugin add`):
+Run the bundled CLI directly with Python:
 
 ```bash
-node <plugin-dir>/bin/relay.js init
-node <plugin-dir>/bin/relay.js resume
-node <plugin-dir>/bin/relay.js doctor
+python <plugin-dir>/scripts/relay.py init
+python <plugin-dir>/scripts/relay.py resume
+python <plugin-dir>/scripts/relay.py doctor
+python <plugin-dir>/scripts/relay.py export-zip
+python <plugin-dir>/scripts/relay.py import-zip
 ```
 
-**2. As a bare `relay` command**, if your package manager linked the bin:
-
-```bash
-relay init              # Initialize a project archive
-relay resume            # Resume a project; browse sessions and costs
-relay doctor            # Health check: archive integrity, schema version, costs
-relay export-zip        # Export archive as zip
-relay import-zip        # Import archive from zip
-relay hook stop         # (called by plugin at turn stop)
-relay hook stage        # (called by plugin at stage intervals)
-```
-
-The shim needs Python 3.8+ on `PATH`. Set `DSH_PYTHON` to point at a specific
-interpreter. If you prefer a standalone CLI, `pip install project-relay` also
-provides `relay`.
+The plugin itself calls `relay.py hook stop` / `hook stage` at turn stops and
+stage intervals. Requires Python 3.8+ on `PATH`; set `DSH_PYTHON` to point at
+a specific interpreter.
 
 For full CLI docs, see [SKILL.md](./SKILL.md).
 
@@ -173,12 +159,10 @@ The plugin first looks for `relay.py` in its own bundle, then in user skill dire
 Install the full skill in your user skills directory:
 
 ```bash
-# Download/unzip the skill release
-unzip project-relay-dsh-skill-v0.3.0.zip -d ~/.dsh/skills/
-
-# Or reinstall the plugin
+# Clone the repo and reinstall the plugin from it
+git clone https://github.com/Joshmax010/project-relay.git
 dsh plugin --profile <profile> remove @local/project-relay-hooks
-dsh plugin --profile <profile> add <path/to/updated/plugin>
+dsh plugin --profile <profile> add <path/to/project-relay/dsh-plugin/project-relay-hooks>
 ```
 
 ## References

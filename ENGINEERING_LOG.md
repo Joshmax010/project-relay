@@ -428,3 +428,11 @@
 - 版本号从 0.2.0 升至 0.3.0；发行包包含 DSH 插件、schema_version 和 doctor。
 - 生成 `dist/project-relay-dsh-skill-v0.3.0.zip`（36 entries，188251 bytes）；验证包含 `dsh-plugin/project-relay-hooks`。
 - 验证：`tests.test_relay_batch16` / `test_package_dsh` / `test_v3_distribution` 16 tests OK；全量 **334 tests OK**（536.584s，EXIT 0，skipped=3，日志 `D:\AAAAA\dsh\release-v0.3.0-full-tests.log`）；`git diff --check` 通过。
+
+### 发行与安装路径瘦身（2026-12-02，洛瑶按 josh 决定执行）
+
+- 三个全砍：不再打发行 zip、撤插件 bin 入口、不上 PyPI。理由：用户装法就是 clone 源码、拉源码包，或把仓库链接给 Agent 自己装；发行包、pip、命令入口都是为假想用户养的维护负担。
+- README 删「下载发行 zip」一节，源码安装顶上，并加一句可把仓库链接给 Agent 代装；三份 SKILL.md 删「发行 zip 解压」一句（逐字节仍一致）。
+- 退役 `scripts/package_dsh_skill.py`（含插件包内副本）与 `tests/test_package_dsh.py`；`test_v3_distribution.py` 删两个发行 zip 测试，余下改断 recipe install 的复制结果。
+- 删插件 `bin/relay.js` 与 package.json 的 `bin` 字段；插件 README 的手动命令改走 `python scripts/relay.py`，删 `pip install project-relay` 措辞与发行 zip 排障段。
+- 已发的 v0.3.0 tag 与 Release 冻结不动。验证：全量 333 tests OK（删掉的 3 项即退役的打包测试）；node 插件测试通过。
