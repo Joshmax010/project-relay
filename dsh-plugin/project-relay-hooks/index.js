@@ -108,14 +108,73 @@ function sessionCwd(ctx, session) {
   return ctx?.workingDirectory?.get?.(session) || session?.header?.cwd
 }
 
+// Relay's default session-card budget (session_card_char_cap). A card is
+// bounded resume material: an over-long assistant message has to be fitted
+// into it, because relay refuses a card above the cap.
+const CARD_CHAR_CAP = 3000
+
+// Long assistant messages overflow the cap mostly through markdown links
+// whose targets are long, machine-specific absolute paths. Shortening such a
+// target to its last path segments keeps the pointer useful (the label
+// already names the file) and frees the budget for real content. URLs
+// (https:, file:, mailto:, ...) and short paths are left untouched.
+function shortenLinkTargets(text) {
+  return text.replace(/\[([^\]\n]+)\]\((<[^>\n]*>|[^)\s\n]+)\)/g, (whole, label, target) => {
+    const raw = target.startsWith('<') ? target.slice(1, -1) : target
+    const isWindowsPath = /^[a-z]:[\\/]/i.test(raw)
+    if (!isWindowsPath && /^[a-z][a-z0-9+.-]*:/i.test(raw)) return whole
+    const parts = raw.split(/[\\/]/).filter(Boolean)
+    if (parts.length <= 3) return whole
+    return '[' + label + '](<…/' + parts.slice(-3).join('/') + '>)'
+  })
+}
+
+// Largest end not after limit that closes a line and splits no surrogate
+// pair. Falls back to the limit itself when no line break is near enough.
+function cutEnd(text, limit) {
+  let end = Math.max(0, Math.min(limit, text.length))
+  const lineBreak = text.lastIndexOf('\n', end - 1)
+  if (lineBreak > end / 2) end = lineBreak
+  const code = end > 0 ? text.charCodeAt(end - 1) : 0
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1
+  return end
+}
+
+// Smallest start not before limit that opens a line.
+function cutStart(text, limit) {
+  let start = Math.max(0, Math.min(limit, text.length))
+  const lineBreak = text.indexOf('\n', start)
+  if (lineBreak !== -1 && lineBreak - start < (text.length - start) / 2) start = lineBreak + 1
+  const code = start < text.length ? text.charCodeAt(start) : 0
+  if (code >= 0xdc00 && code <= 0xdfff) start += 1
+  return start
+}
+
+// Fit an over-long message into the card cap. Link targets go first; if the
+// message is still too long, keep its start and its end -- the end is where
+// conclusions and next steps usually are -- and state how much was omitted.
+export function fitCardText(text, cap = CARD_CHAR_CAP) {
+  if (typeof text !== 'string' || text.length <= cap) return text
+  const shortened = shortenLinkTargets(text)
+  if (shortened.length <= cap) return shortened
+  const room = cap - 48
+  const headEnd = cutEnd(shortened, Math.floor(room * 0.6))
+  const tailStart = cutStart(shortened, shortened.length - (room - headEnd))
+  const head = shortened.slice(0, headEnd).trimEnd()
+  const tail = shortened.slice(tailStart).trimStart()
+  const marker = '\n\n…（原文共 ' + shortened.length + ' 字，中间省略 '
+    + (tailStart - headEnd) + ' 字）…\n\n'
+  const kept = head + marker + tail
+  return kept.length <= cap ? kept : head + marker + tail.slice(kept.length - cap).trimStart()
+}
 function textFromBlocks(blocks) {
   if (!Array.isArray(blocks)) return ''
-  return blocks
+  const text = blocks
     .filter((block) => block?.type === 'text' && typeof block.text === 'string')
     .map((block) => block.text)
     .join('\n')
     .trim()
-    .slice(0, 3000)
+  return fitCardText(text)
 }
 
 // Fallback only: materializes the session's whole event log, so it runs
@@ -136,7 +195,7 @@ function snapshotLastText(session) {
 // the full session history at every milestone.
 function payloadText(data) {
   if (!data) return ''
-  if (typeof data.content === 'string') return data.content.trim().slice(0, 3000)
+  if (typeof data.content === 'string') return fitCardText(data.content.trim())
   return textFromBlocks(data.message?.content)
 }
 
