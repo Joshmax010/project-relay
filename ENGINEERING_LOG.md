@@ -436,3 +436,14 @@
 - 退役 `scripts/package_dsh_skill.py`（含插件包内副本）与 `tests/test_package_dsh.py`；`test_v3_distribution.py` 删两个发行 zip 测试，余下改断 recipe install 的复制结果。
 - 删插件 `bin/relay.js` 与 package.json 的 `bin` 字段；插件 README 的手动命令改走 `python scripts/relay.py`，删 `pip install project-relay` 措辞与发行 zip 排障段。
 - 已发的 v0.3.0 tag 与 Release 冻结不动。验证：全量 333 tests OK（删掉的 3 项即退役的打包测试）；node 插件测试通过。
+
+### 真实使用复查：会话卡截断与清单漂移（2026-12-13）
+
+起因：`course-schedule` 是第一个长期真实使用的项目（26 张会话卡）。逐项复查后，两条结论要更正 12-04 的初判。
+
+- **会话卡在 3000 字处被硬切**（10/26 张），属实。被切正文里 55% 的字符是 Markdown 链接的本机绝对路径。插件不再 `slice(0, 3000)`：超长时先把链接目标缩短为末三段路径，仍超长才保留开头和结尾并标明省略了多少字。字符上限本身没动（预算怎么定仍是待定的设计项）。
+- **校验清单漂移的成因是手工编辑**，不是 `resume` 把清单锁死。该项目的 Agent 用编辑工具直接改了 `.project-relay/backlog.md`（12-02）和 `state.md`（12-04、12-12）。`state.md` 由各家 `memory.md` 现算，`backlog.md` 由 summarize 追加 `## T-NNN` 块，两者都不该手改。
+- **出口一直有，只是没被提示**：`relay project upgrade` 幂等，每次都会重新登记校验清单。`doctor` 的清单不符行和 `resume` 的带病接手提示现在直接指向它。
+- **更正：成本保险丝没有失效。** `compute_fuse` 每次写卡前从明细实时重算（本月 21758，等于 12 月明细之和）；`stats/fuse.json` 只是上次 summarize 留下的快照。`llm_measured=false`、`llm_in_tokens=0` 是文档写明的估算口径：卡片正文由宿主提供，relay 写卡时不调模型。
+- **更正：会话 ID 格式不一不是 relay 缺陷。** 多个 harness 的 Agent 各自传自己的 ID 所致。
+- 留给负责人决定：是否在 SKILL.md 写明「不要手改 relay 维护的档案文件」，以及非 DSH harness 的 Agent 该用什么方式登记待办和当前状态。

@@ -29,6 +29,31 @@ class TestDoctor(V3Base):
         self.assertIn('project', codes)
         self.assertIn('manifest', codes)
 
+    def test_manifest_mismatch_names_the_way_out(self):
+        root = self.init()
+        self.confirm_goal(root)
+        victim = self.store_dir(root) / 'goal.md'
+        victim.write_text(victim.read_text(encoding='utf-8') + '\n手改的一行\n', encoding='utf-8')
+        result = flow.doctor(root)
+        self.assertFalse(result['ok'])
+        message = ' '.join(check['message'] for check in result['checks']
+                          if check['code'] == 'manifest_mismatch')
+        self.assertIn('goal.md', message)
+        self.assertIn('relay project upgrade', message)
+
+    def test_project_upgrade_accepts_a_hand_edit_and_resume_recovers(self):
+        root = self.init()
+        self.confirm_goal(root)
+        victim = self.store_dir(root) / 'goal.md'
+        edited = victim.read_text(encoding='utf-8') + '\n手改的一行\n'
+        victim.write_text(edited, encoding='utf-8')
+        self.assertTrue(self.resume(root)['sick'])
+        relay.upgrade_project(root)
+        self.assertTrue(flow.doctor(root)['ok'])
+        self.assertEqual(edited, victim.read_text(encoding='utf-8'),
+                         're-registering must accept the hand edit, not undo it')
+        self.assertFalse(self.resume(root)['sick'])
+
     def test_missing_archive_is_error(self):
         root = self.make_repo('plain')
         result = flow.doctor(root)

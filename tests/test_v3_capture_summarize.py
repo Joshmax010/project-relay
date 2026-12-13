@@ -302,6 +302,7 @@ class TestResume(V3Base):
         result = self.resume(root)
         self.assertTrue(result['sick'])
         self.assertIn('校验清单不符', result['sections'][1])
+        self.assertIn('relay project upgrade', result['sections'][1])
         self.assertEqual(state_before, (store / 'state.md').read_bytes(),
                          'resume must not rewrite state.md on checksum mismatch')
         self.assertEqual(manifest_before,
