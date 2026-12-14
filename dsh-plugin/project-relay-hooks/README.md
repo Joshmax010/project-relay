@@ -59,6 +59,12 @@ The plugin itself calls `relay.py hook stop` / `hook stage` at turn stops and
 stage intervals. Requires Python 3.8+ on `PATH`; set `DSH_PYTHON` to point at
 a specific interpreter.
 
+A card holds at most 3000 characters (relay's `session_card_char_cap`). When the
+assistant's final message is longer, the plugin first shortens markdown link
+targets to their last three path segments, then -- only if it is still too long --
+keeps the start and the end of the message and states how many characters were
+omitted. Nothing is cut off silently.
+
 For full CLI docs, see [SKILL.md](./SKILL.md).
 
 ## Configuration

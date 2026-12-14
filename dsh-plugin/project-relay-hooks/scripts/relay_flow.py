@@ -585,7 +585,9 @@ def doctor(toplevel):
             add('warning', 'manifest_missing', '没有校验清单；完整性无法核对')
         elif mismatches:
             for mismatch in mismatches:
-                add('error', 'manifest_mismatch', '校验清单不符：%s' % mismatch.get('file'))
+                add('error', 'manifest_mismatch',
+                    '校验清单不符：%s（若是本机有意手工改过，确认内容无误后运行 relay project upgrade 重新登记）'
+                    % mismatch.get('file'))
         else:
             add('ok', 'manifest', '校验清单匹配')
     except Exception as exc:
@@ -3673,7 +3675,8 @@ def _resume_full(toplevel):
         lines2.append('缺口：%s' % '；'.join('子模块 %s 未深入' % g['path'] for g in snap['gaps']))
     _manifest_present, manifest_mismatches = relay.verify_checksum_manifest(store_dir)
     if manifest_mismatches:
-        lines2.append('校验清单不符（可能被截断或冲突副本污染，先从其他设备或最近导出包恢复，不带着坏档案继续写）：%s'
+        lines2.append('校验清单不符（可能被截断或冲突副本污染，先从其他设备或最近导出包恢复，不带着坏档案继续写；'
+                      '若是本机有意手工改过这些文件，确认内容无误后运行 relay project upgrade 重新登记）：%s'
                       % '、'.join(m['file'] for m in manifest_mismatches))
     cursor_lines = []
     cursors = {}
@@ -3736,7 +3739,8 @@ def _resume_full(toplevel):
     catchup_lines = []
     if manifest_mismatches:
         banner = ('【带病接手】校验清单不符：%s。先从其他设备或最近导出包恢复，'
-                  '恢复前不汇总、不写档案。' % '、'.join(m['file'] for m in manifest_mismatches))
+                  '恢复前不汇总、不写档案；若是本机有意手工改过这些文件，确认内容无误后运行 '
+                  'relay project upgrade 重新登记。' % '、'.join(m['file'] for m in manifest_mismatches))
         sec4 = '四段·补汇总结果\n校验清单不符，暂不汇总（见上）。'
     else:
         for a in agents:

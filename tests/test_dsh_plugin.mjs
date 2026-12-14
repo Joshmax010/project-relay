@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { apply } from '../dsh-plugin/project-relay-hooks/index.js'
+import { apply, fitCardText } from '../dsh-plugin/project-relay-hooks/index.js'
 
 // import.meta.dirname needs Node 20.11+, but the package supports Node 18.
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -124,6 +124,55 @@ function makeCtx(cwd, warnings) {
   assert.equal(resolve({ agent: 'bad name' }).ok, false, 'agent id with a space must be rejected')
   assert.equal(resolve({ agent: '-leading' }).ok, false, 'agent id starting with a dash must be rejected')
   assert.equal(resolve({ agent: 'good-name_1' }).ok, true, 'valid agent id must be accepted')
+}
+
+// --- Scenario 4: a long assistant message is fitted, not hard-cut ---
+// In the first real project 10 of 26 cards stopped mid-sentence at the cap,
+// and 55% of those bodies were markdown link targets holding long absolute
+// paths. The end of the message, where conclusions and next steps live, was
+// what got dropped.
+{
+  const cap = 3000
+  assert.equal(fitCardText('short text', cap), 'short text', 'text within the cap is returned unchanged')
+
+  // Long path targets shrink to their last three segments; nothing is dropped.
+  const links = Array.from({ length: 40 }, (_, i) =>
+    '[File' + i + '.kt](<D:/work/app/shared/src/commonMain/kotlin/com/example/data/File' + i + '.kt:' + i + '>)').join('\n')
+  const closing = '下一步：接上未完成的三项。'
+  const linked = '改动如下：\n' + links + '\n' + closing
+  assert.ok(linked.length > cap, 'fixture must overflow the cap')
+  const fittedLinks = fitCardText(linked, cap)
+  assert.ok(fittedLinks.length <= cap, 'fitted text must fit the cap')
+  assert.ok(fittedLinks.includes('[File7.kt](<…/example/data/File7.kt:7>)'), 'long path targets shrink to their last three segments')
+  assert.ok(!fittedLinks.includes('D:/work/app'), 'no machine-specific path prefix is left')
+  assert.ok(fittedLinks.endsWith(closing), 'nothing is dropped when shortening links is enough')
+  assert.ok(!fittedLinks.includes('中间省略'), 'no omission marker unless something was really omitted')
+
+  // URLs are not paths: they stay as written.
+  const url = '[docs](https://example.com/a/b/c)'
+  assert.ok(fitCardText(url + ' ' + 'x'.repeat(4000), cap).includes(url), 'web links keep their target')
+
+  // Still too long: keep the start and the end, cut on line boundaries, say how much went.
+  const lines = Array.from({ length: 300 }, (_, i) => '第 ' + i + ' 行：' + '内容'.repeat(15))
+  const plain = lines.join('\n')
+  const fitted = fitCardText(plain, cap)
+  assert.ok(fitted.length <= cap, 'fitted text must fit the cap')
+  assert.ok(fitted.startsWith(lines[0]), 'the start is kept')
+  assert.ok(fitted.endsWith(lines[lines.length - 1]), 'the end is kept')
+  assert.ok(fitted.includes('中间省略'), 'the omission is stated')
+  const head = fitted.split('\n\n…（原文共 ')[0]
+  assert.ok(lines.includes(head.split('\n').pop()), 'the kept start ends on a whole line')
+  const omitted = Number(/中间省略 (\d+) 字/.exec(fitted)[1])
+  assert.ok(omitted > 0 && omitted < plain.length, 'the omitted count is sane')
+
+  // Never split a surrogate pair (emoji) at a cut.
+  const fittedEmoji = fitCardText('😀'.repeat(2000), cap)
+  assert.ok(fittedEmoji.length <= cap, 'emoji text fits the cap')
+  assert.equal(Buffer.from(fittedEmoji, 'utf8').toString('utf8'), fittedEmoji, 'no lone surrogate is left behind')
+
+  // Both text sources go through the fitter; no call site hard-cuts any more.
+  const pluginSource = fs.readFileSync(path.join(pluginDir, 'index.js'), 'utf8')
+  assert.ok(!pluginSource.includes('.slice(0, 3000)'), 'no call site may hard-cut at the cap')
 }
 
 console.log('dsh plugin tests OK')
