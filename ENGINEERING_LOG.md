@@ -447,3 +447,11 @@
 - **更正：成本保险丝没有失效。** `compute_fuse` 每次写卡前从明细实时重算（本月 21758，等于 12 月明细之和）；`stats/fuse.json` 只是上次 summarize 留下的快照。`llm_measured=false`、`llm_in_tokens=0` 是文档写明的估算口径：卡片正文由宿主提供，relay 写卡时不调模型。
 - **更正：会话 ID 格式不一不是 relay 缺陷。** 多个 harness 的 Agent 各自传自己的 ID 所致。
 - 留给负责人决定：是否在 SKILL.md 写明「不要手改 relay 维护的档案文件」，以及非 DSH harness 的 Agent 该用什么方式登记待办和当前状态。
+
+### 状态登记正式入口：relay status set（2026-12-16）
+
+- 真实使用中「正在做什么」只来自 summarize 写的占位文字（「汇总 N（触发源 X）」），没有真信息，Agent 只好手改 `state.md`。
+- 新增 `relay status set --agent <名> --doing "一句当前状态" [--next "下一动作"] [--blocked "阻塞点"] [--session <会话>]` 与 `relay status show [--agent <名>]`：写 `agents/<agent>/state/status.json`（relay 自己写并刷新校验清单，不走 local-only，随 zip 走）。
+- `_memory_status_line` 优先读 status.json，没有记录回退到 memory.md 的「正在做什么」；`resume` 首屏新增「正在做什么」段（有登记才显示），`resume --full` 的 state.md 行同样用登记内容。
+- 三份 SKILL.md 加「正在做什么」小节与命令参考一行，并写明不要手改 state.md / backlog.md。
+- 测试：新增 tests/test_v3_status.py 5 项，全量 340 tests OK。

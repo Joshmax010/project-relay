@@ -805,6 +805,46 @@ def write_outlook(store_dir, text):
     update_checksum_manifest(store_dir)
     return _outer_doc(store_dir, 'outlook.md')
 
+# ---------------------------------------------------------- agent status (登记「正在做什么」)
+# An agent-maintained, relay-owned one-liner. Written through relay status set
+# so the integrity manifest is refreshed in the same call; never hand-edited.
+STATUS_FILE = 'status.json'
+
+
+def _status_path(store_dir, agent):
+    return agent_dir(store_dir, agent) / 'state' / STATUS_FILE
+
+
+def read_status(store_dir, agent):
+    """Return the agent's latest status record, or None when never set."""
+    p = _status_path(store_dir, agent)
+    if not p.exists():
+        return None
+    try:
+        data = read_json(p)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_status(store_dir, agent, doing, next_action=None, blocked=None,
+                 session=None):
+    """Record the agent's current status. Caller holds the locks."""
+    require(isinstance(doing, str) and doing.strip(), '正在做什么 不能为空')
+    record = {
+        'agent': agent,
+        'doing': doing.strip(),
+        'next': (next_action or '').strip() or None,
+        'blocked': (blocked or '').strip() or None,
+        'session': session or None,
+        'updated_at': utc(),
+    }
+    path = _status_path(store_dir, agent)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save(path, record)
+    update_checksum_manifest(store_dir)
+    return path, record
+
 
 def overall_goal_hash(store_dir):
     """当前总目标的哈希：已确认用收据里的，否则用 goal.md 内容哈希，未建目标返回 None。"""
@@ -1500,6 +1540,16 @@ def _parser():
     lg.add_argument('--agent', required=True, help='Agent 名，如 deepseek-harness')
     lg.add_argument('--append', help='追加一条日志（正文）')
     lg.add_argument('--limit', type=int, default=20)
+    stt = sub.add_parser('status', help='登记「正在做什么 / 下一动作」（正式途径，别手改 state.md）')
+    sttsub = stt.add_subparsers(dest='status_command', required=True)
+    ss = sttsub.add_parser('set', help='写当前状态（覆盖上一条）')
+    ss.add_argument('--agent', required=True, help='Agent 名，如 deepseek-harness')
+    ss.add_argument('--doing', required=True, help='一句当前状态（必填）')
+    ss.add_argument('--next', dest='next_action', help='下一动作（可选）')
+    ss.add_argument('--blocked', help='阻塞点（可选）')
+    ss.add_argument('--session', help='会话 id（可选）')
+    stshow = sttsub.add_parser('show', help='查看某家登记的当前状态')
+    stshow.add_argument('--agent', help='只看某家；不给则看全部')
     return p
 
 
@@ -1683,6 +1733,36 @@ def main(argv=None):
                 with outer_lock(store_dir):
                     write_fn(store_dir, text)
                 print('%s已写入' % label)
+        elif a.command == 'status':
+            store_dir = resolve_store_dir(a.root)
+            if a.status_command == 'set':
+                with outer_lock(store_dir):
+                    with agent_lock(store_dir, a.agent):
+                        path, record = write_status(
+                            store_dir, a.agent, a.doing,
+                            next_action=a.next_action,
+                            blocked=a.blocked,
+                            session=a.session)
+                print('已登记 %s 当前状态：%s' % (a.agent, record['doing']))
+            else:
+                if a.agent:
+                    agents = [a.agent]
+                else:
+                    agents = list_agents(store_dir)
+                if not agents:
+                    print('（无 Agent）')
+                for agent in agents:
+                    rec = read_status(store_dir, agent)
+                    if not rec:
+                        print('%s：未登记' % agent)
+                        continue
+                    print('%s：%s' % (agent, rec.get('doing', '')))
+                    if rec.get('next'):
+                        print('  下一动作：%s' % rec['next'])
+                    if rec.get('blocked'):
+                        print('  阻塞：%s' % rec['blocked'])
+                    if rec.get('updated_at'):
+                        print('  更新时间：%s' % rec['updated_at'])
         elif a.command == 'log':
             store_dir = resolve_store_dir(a.root)
             if a.append is not None:
