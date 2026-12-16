@@ -143,8 +143,23 @@ def _merge_facts(memory_text, facts):
     return '\n'.join(new_lines) + '\n'
 
 
-def _memory_status_line(text):
-    """One-line status for an agent's memory.md (for the computed state)."""
+def _memory_status_line(text, store_dir=None, agent=None):
+    """One-line status for an agent's memory.md (for the computed state).
+
+    A status recorded through `relay status set` wins over the summarize
+    placeholder: it is the agent's own latest word on what it is doing. With
+    no such record, fall back to the memory.md line (as before).
+    """
+    if store_dir is not None and agent is not None:
+        try:
+            rec = relay.read_status(store_dir, agent)
+        except Exception:
+            rec = None
+        if rec and rec.get('doing'):
+            line = rec.get('doing')
+            if rec.get('next'):
+                line += '（下一动作：%s）' % rec['next']
+            return line
     for line in text.splitlines():
         if line.startswith('- 正在做什么：'):
             return line[2:].strip()
@@ -406,6 +421,28 @@ def partition_section(toplevel):
     return '\n'.join(lines)
 
 
+def render_status_section(store_dir, agents):
+    """The agent-maintained 「正在做什么」 block: read from each agent's
+    status.json (relay status set). Empty when nobody has registered one."""
+    rows = []
+    for a in agents:
+        try:
+            rec = relay.read_status(store_dir, a)
+        except Exception:
+            rec = None
+        if not rec or not rec.get('doing'):
+            continue
+        line = '- %s：%s' % (a, rec['doing'])
+        if rec.get('next'):
+            line += '（下一动作：%s）' % rec['next']
+        if rec.get('blocked'):
+            line += '（阻塞：%s）' % rec['blocked']
+        rows.append(line)
+    if not rows:
+        return ''
+    return '正在做什么\n' + '\n'.join(rows)
+
+
 def render_cost_section(fuse):
     """Make the monthly soft cap visible at every takeover."""
     cap = fuse.get('monthly_cap')
@@ -475,6 +512,7 @@ def resume_cards(toplevel):
                       % (fuse.get('month_llm_tokens', 0), fuse.get('monthly_cap')))
         banner = cap_banner + ('\n' + banner if banner else '')
     cards_section = render_session_cards_section(store_dir, agents, cfg, cards=cards)
+    status_section = render_status_section(store_dir, agents)
     cost_section = render_cost_section(fuse)
     cross_section = render_cross_section(cross)
     full_text = cards_section + '\n\n' + cost_section + '\n\n' + cross_section
@@ -490,9 +528,9 @@ def resume_cards(toplevel):
                        prev_summarize_llm_tokens=(_prev or {}).get('llm_tokens', 0))
     return {'no_archive': False, 'mode': 'cards', 'sections': [],
             'partition_section': partition_section(toplevel),
-            'cards_section': cards_section, 'cross': cross,
-            'cross_section': cross_section, 'cost_section': cost_section,
-            'fuse': fuse, 'banner': banner}
+            'cards_section': cards_section, 'status_section': status_section,
+            'cross': cross, 'cross_section': cross_section,
+            'cost_section': cost_section, 'fuse': fuse, 'banner': banner}
 
 
 def doctor(toplevel):
@@ -743,7 +781,7 @@ def _compute_overall_memory(store_dir, toplevel, agents, corrections):
     for a in agents:
         mem_path = relay.agent_dir(store_dir, a) / 'memory.md'
         text = mem_path.read_text(encoding='utf-8') if mem_path.exists() else ''
-        lines.append('- %s：%s' % (a, _memory_status_line(text)))
+        lines.append('- %s：%s' % (a, _memory_status_line(text, store_dir, a)))
     outer_open = _open_todos(store_dir / 'backlog.md')
     per_agent_open = ['%s %d 条' % (a, _open_todos(relay.agent_dir(store_dir, a) / 'backlog.md'))
                       for a in agents]
@@ -3879,6 +3917,7 @@ def _resume_full(toplevel):
     return {'no_archive': False, 'banner': banner, 'sections': sections,
             'partition_section': partition_section(toplevel),
             'cards_section': cards_section, 'cost_section': cost_section,
+            'status_section': render_status_section(store_dir, agents),
             'sick': banner is not None,
             'fork_section': fork_section, 'drift_section': drift_section,
             'drift': drift, 'goal_align_section': goal_align_section,
@@ -3899,6 +3938,9 @@ def render_resume(result):
         out.append('')
     if result.get('partition_section'):
         out.append(result['partition_section'])
+        out.append('')
+    if result.get('status_section'):
+        out.append(result['status_section'])
         out.append('')
     out.extend(result['sections'])
     if result.get('cards_section'):

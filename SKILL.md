@@ -94,6 +94,10 @@ DSH 侧 Stop 钩子调用 `relay hook stop --agent deepseek-harness --session <�
 
 `relay stack` 看技术栈，`relay stack --set` 写。`relay outlook` 看未来预期，`relay outlook --set` 写。改动了技术栈或项目往哪走，顺手更新这两处，别让它们过期。
 
+## 正在做什么
+
+用 `relay status set --agent <名> --doing "一句当前状态"` 登记你现在正在做的事（可加 `--next "下一动作"`、`--blocked "阻塞点"`）。这条会显示在 `resume` 的首屏「正在做什么」里，是接手的人最先看到的东西。**不要手改 `state.md` 或 `backlog.md`**——那会让校验清单不符；要改状态就用 `relay status set`，`relay status show` 查看。
+
 ## 跨设备接力
 
 只走 zip，没有别的搬法：
@@ -137,6 +141,7 @@ DSH 侧 Stop 钩子调用 `relay hook stop --agent deepseek-harness --session <�
 - `relay capture` / `relay summarize` / `relay scales`
 - `relay goal draft|show|confirm`
 - `relay stack` / `relay outlook`
+- `relay status set --agent <名> --doing "…" [--next "…"] [--blocked "…"]` / `relay status show [--agent <名>]`
 - `relay work enter|status|review|merge`：分支与工作树
 - `relay export-zip [--zip <文件.zip>]` / `relay import-zip --zip <文件.zip> --confirm`
 - `relay recipe install|uninstall --tool deepseek-harness`
