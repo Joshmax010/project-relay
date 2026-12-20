@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Project Relay view for DeepSeek Harness: a Session view showing what the agent is doing, todos, session cards and archive health.",
+  "description": "Project Relay views for DeepSeek Harness: a Session view, a sidebar overview and a session panel section showing status, todos, session cards and archive health.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

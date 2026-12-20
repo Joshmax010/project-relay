@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Project Relay view",
-    "description": "A Session view for the Project Relay archive: what the agent is doing, todos, recent session cards and archive health."
+    "title": "Project Relay views",
+    "description": "Project Relay views for DeepSeek Harness: a Session view, a sidebar overview and a session panel section."
   }
 }

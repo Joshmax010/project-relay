@@ -142,6 +142,7 @@ DSH 侧 Stop 钩子调用 `relay hook stop --agent deepseek-harness --session <�
 - `relay goal draft|show|confirm`
 - `relay stack` / `relay outlook`
 - `relay status set --agent <名> --doing "…" [--next "…"] [--blocked "…"]` / `relay status show [--agent <名>]`
+- `relay panel-data`：输出面板用 JSON 快照（只读；给 DSH 视图和其他展示工具用）
 - `relay work enter|status|review|merge`：分支与工作树
 - `relay export-zip [--zip <文件.zip>]` / `relay import-zip --zip <文件.zip> --confirm`
 - `relay recipe install|uninstall --tool deepseek-harness`

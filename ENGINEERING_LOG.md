@@ -458,7 +458,8 @@
 
 ### DSH 会话视图插件 v1：project-relay-view（2026-12-20）
 
-- 新增独立 bundle `dsh-plugin/project-relay-view`（`@local/project-relay-view`）：Host 侧注册只读 `GET /api/project-relay/view?sessionId=`，Client 侧在 `conversation.view` 注册「Project Relay」标签、在 `conversation.session.panel.section` 注册同名小节。
-- 展示：项目名 / ID / 路径 / 总目标、status.json 的正在做什么（doing / next / blocked）、待办数、最近 6 张会话卡、校验清单健康、本月 LLM tokens 与上限。
+- 新增独立 bundle `dsh-plugin/project-relay-view`（`@local/project-relay-view`）：Host 只做定位后调 `relay panel-data`（唯一懂档案格式的是 relay）；Client 注册 `conversation.view`「Project Relay」、`conversation.session.panel.section` 同名小节、`sidebar.panellist` 左侧入口和 `main` 全局总览页（不跟会话走）。
+- 新增 `relay panel-data`：一次吐出面板要的 JSON（project / goal_summary / 每 Agent 的 doing·next·blocked·updated_at / todos / cards / health / cost）。成本走 `relay_stats.compute_fuse`（summarize + session-card 行）；无统计行显示「未采集」，不摆假 0。
+- 展示：总目标与正在做什么排前（每个 Agent 一行：名字、正在做什么、下一动作、阻塞、登记时间）、待办、最近会话卡、健康、成本；项目 ID / 档案路径收进「档案信息」折叠。
 - 当前会话 cwd 没有 `.project-relay` 时，页面列出本机 registry 的最近项目，显式点选后才读并显示（醒目标「非当前会话档案」）；不自动换项目。
-- 测试：新增 `tests/test_project_relay_view.mjs` / `.py`（buildProjectView）。安装后 `application: applied`、`fiberPhase: active`。
+- 测试：`tests/test_v3_panel_data.py`（5 项）+ `tests/test_project_relay_view.mjs` / `.py`。安装后 `application: applied`、`fiberPhase: active`。

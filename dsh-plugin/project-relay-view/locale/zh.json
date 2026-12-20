@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Project Relay 会话视图",
-    "description": "在会话视图里查看 Project Relay 档案：正在做什么、待办、最近会话卡和档案健康。"
+    "title": "Project Relay 视图",
+    "description": "DeepSeek Harness 的 Project Relay 视图：会话视图、左侧边栏总览和会话面板小节。"
   }
 }

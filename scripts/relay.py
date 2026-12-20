@@ -1550,6 +1550,7 @@ def _parser():
     ss.add_argument('--session', help='会话 id（可选）')
     stshow = sttsub.add_parser('show', help='查看某家登记的当前状态')
     stshow.add_argument('--agent', help='只看某家；不给则看全部')
+    sub.add_parser('panel-data', help='输出面板用 JSON（只读；面板唯一数据入口）')
     return p
 
 
@@ -1800,13 +1801,15 @@ def main(argv=None):
                                                    confirm=a.confirm)))
         elif a.command in ('capture', 'card', 'queue', 'enforce', 'hook', 'recipe', 'precompress',
                            'fingerprint', 'scales', 'summarize', 'recover',
-                           'inject', 'resume', 'doctor'):
+                           'inject', 'resume', 'doctor', 'panel-data'):
             _fspec = importlib.util.spec_from_file_location(
                 'relay_flow', Path(__file__).resolve().parent / 'relay_flow.py')
             flow = importlib.util.module_from_spec(_fspec)
             _fspec.loader.exec_module(flow)
             root = a.root
-            if a.command == 'card':
+            if a.command == 'panel-data':
+                print(json.dumps(flow.panel_data(root), ensure_ascii=False, indent=2))
+            elif a.command == 'card':
                 card_text = Path(a.file).read_text(encoding='utf-8')
                 usage = json.loads(a.llm_usage) if a.llm_usage else None
                 info = flow.write_session_card(

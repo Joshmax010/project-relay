@@ -1,18 +1,11 @@
-# Project Relay 会话视图
+# Project Relay 视图
 
-一个 DSH 的会话视图插件：读取当前会话所在项目的 `.project-relay/` 档案，显示：
+DSH 的 Project Relay 视图插件。三个入口：
 
-- 项目名 / 项目 ID / 档案路径 / 总目标
-- 正在做什么（agents/<name>/state/status.json，来自 `relay status set`）
-- 待办（`## T-NNN` 未闭环条数）
-- 最近会话卡（具体卡片的最新几张）
-- 档案健康（校验清单）
-- 本月 LLM token 与月度上限
+- **左侧边栏 → Project Relay**：全局总览，列本机登记的所有 Project Relay 项目；不跟当前会话走。
+- **会话视图标签 → Project Relay**：当前会话工作目录的档案详情。
+- **会话面板 → Project Relay 小节**：当前档案的摘要。
 
-## 使用
-
-安装后在会话的视图标签里选 **Project Relay**，或在会话头部面板的「Project Relay」小节看摘要。
-
-数据来自当前会话的工作目录（`workingDirectory`）向上找到的 `.project-relay/`；找不到时会提示。
+数据不是这个插件自己解析的：每个页面都调用 `relay panel-data --root <项目根>` 的 JSON 快照（唯一懂档案格式的是 relay 自己）。显示项目/目标、各 Agent 的正在做什么/下一动作/阻塞/登记时间（每个 Agent 一行）、待办、最近会话卡、健康、成本。成本没有统计行时显示「未采集」，不摆假的 0。
 
 这个插件只读，不修改档案。

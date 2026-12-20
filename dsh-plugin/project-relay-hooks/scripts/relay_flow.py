@@ -664,6 +664,159 @@ def doctor(toplevel):
             'errors': errors, 'warnings': warnings, 'ok': errors == 0}
 
 
+def _panel_todo_items(store_dir, agents):
+    """Unclosed ## T-NNN blocks from the shared and per-agent backlogs.
+
+    Only relay parses backlog blocks; the DSH panel consumes this result.
+    """
+    sources = [('', store_dir / 'backlog.md')]
+    sources += [(a, relay.agent_dir(store_dir, a) / 'backlog.md') for a in agents]
+    items = []
+    for owner, path in sources:
+        try:
+            text = path.read_text(encoding='utf-8')
+        except OSError:
+            continue
+        lines = text.splitlines()
+        i = 0
+        while i < len(lines):
+            m = re.match(r'^## (T-[0-9]+)[ \t]*$', lines[i].strip())
+            if not m:
+                i += 1
+                continue
+            item = {'id': m.group(1), 'title': '', 'status': '', 'owner': owner}
+            i += 1
+            while i < len(lines) and not lines[i].startswith('## '):
+                s = lines[i].strip()
+                if s.startswith('- 事项：'):
+                    item['title'] = s[len('- 事项：'):].strip()
+                elif s.startswith('- 状态：'):
+                    item['status'] = s[len('- 状态：'):].strip()
+                i += 1
+            items.append(item)
+    return {'count': len(items), 'items': items[:20]}
+
+
+def _panel_card_row(card):
+    header = card.get('header') or {}
+    body = (card.get('body') or '').strip()
+    lines = body.splitlines()
+    title = ''
+    if lines and lines[0].startswith('#'):
+        title = lines[0].lstrip('#').strip()
+        body = '\n'.join(lines[1:]).strip()
+    return {
+        'seq': header.get('seq'),
+        'agent': header.get('agent'),
+        'stage': header.get('stage'),
+        'captured_at': header.get('captured_at'),
+        'session': header.get('session'),
+        'semantic_chars': header.get('semantic_chars'),
+        'title': title,
+        'snippet': ' '.join(body.split())[:220],
+    }
+
+
+def panel_data(toplevel):
+    """The one canonical JSON snapshot for the DSH Project Relay panel.
+
+    This is the only place that knows .project-relay file formats for the
+    panel. The DSH plugin runs relay panel-data and renders the JSON.
+    Read-only: no writes, no locks.
+    """
+    root = Path(relay.git_toplevel(toplevel)).resolve()
+    store_dir = relay.store_dir_for(root)
+    if not store_dir.is_dir():
+        raise relay.RelayError('项目尚未建仓：%s' % store_dir)
+    agents = relay.list_agents(store_dir)
+    project = {}
+    try:
+        project = read_json(store_dir / relay.PROJECT_FILE) or {}
+    except ValueError:
+        project = {}
+    goal_text = ''
+    try:
+        goal_text = (store_dir / 'goal.md').read_text(encoding='utf-8')
+    except OSError:
+        pass
+    goal_summary = ''
+    for line in goal_text.splitlines():
+        s = line.strip()
+        if s.startswith('一句话'):
+            goal_summary = s.split('：', 1)[-1].strip()
+            break
+    if not goal_summary:
+        for line in goal_text.splitlines():
+            s = line.strip()
+            if s and not s.startswith('#'):
+                goal_summary = s
+                break
+
+    agent_rows = []
+    for agent in agents:
+        rec = relay.read_status(store_dir, agent) or {}
+        agent_rows.append({
+            'agent': agent,
+            'doing': rec.get('doing'),
+            'next': rec.get('next'),
+            'blocked': rec.get('blocked'),
+            'updated_at': rec.get('updated_at'),
+            'session': rec.get('session'),
+        })
+
+    cards = []
+    card_errors = []
+    for agent in agents:
+        try:
+            owned = list_session_cards(relay.agent_dir(store_dir, agent), errors=card_errors)
+        except Exception:
+            owned = []
+        for card in owned:
+            row = _panel_card_row(card)
+            if row.get('agent') is None:
+                row['agent'] = agent
+            cards.append(row)
+    cards.sort(key=lambda c: (str(c.get('captured_at') or ''), c.get('seq') or 0), reverse=True)
+
+    doc = doctor(root)
+    health = {
+        'ok': doc.get('ok', False),
+        'errors': doc.get('errors', 0),
+        'warnings': doc.get('warnings', 0),
+        'issues': [c for c in doc.get('checks', []) if c.get('level') in ('warning', 'error')],
+    }
+
+    try:
+        stats = _stats_module()
+        fuse = stats.compute_fuse(store_dir)
+        rows = [r for r in stats.summarize_rows(store_dir) if not r.get('noop')]
+        rows += stats.session_card_rows(store_dir)
+        cost = dict(fuse)
+        cost['has_data'] = bool(rows)
+        cost['row_count'] = len(rows)
+    except Exception as exc:
+        cost = {'has_data': False, 'row_count': 0, 'month_llm_tokens': None,
+                'monthly_cap': None, 'error': str(exc)}
+
+    return {
+        'kind': 'project-relay-panel-data',
+        'version': 1,
+        'generated_at': utc(),
+        'root': str(root),
+        'store_dir': str(store_dir),
+        'project': {'name': project.get('name') or root.name,
+                    'project_id': project.get('project_id'),
+                    'schema_version': project.get('schema_version')},
+        'goal_summary': goal_summary,
+        'agents': agent_rows,
+        'todos': _panel_todo_items(store_dir, agents),
+        'cards': cards[:20],
+        'card_errors': card_errors,
+        'health': health,
+        'cost': cost,
+    }
+
+
 def render_doctor(result):
     """Human-readable relay doctor output."""
     labels = {'ok': '[OK]', 'info': '[..]', 'warning': '[WARN]', 'error': '[ERR]'}
