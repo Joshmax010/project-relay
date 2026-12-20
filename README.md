@@ -83,6 +83,8 @@ python scripts/relay.py --root <项目根> recipe install --tool deepseek-harnes
 
 `recipe install` 会复制**完整技能包**：`SKILL.md`、`scripts/`、`assets/template-v2/`、`references/`、`dsh-plugin/project-relay-hooks/`，并对缺失文件做安装自检。默认项目级路径是 `<项目根>/.dsh/skills/project-relay/`；`--home` 写 `<用户目录>/.agents/skills/project-relay/`。DSH 会扫描项目级 `.dsh/skills`、`.agents/skills` 和用户级 `~/.dsh/skills`、`~/.agents/skills`。卸载用 `recipe uninstall --tool deepseek-harness`。
 
+另有一个可选的 DSH 会话视图插件 `dsh-plugin/project-relay-view`：安装后会话的视图标签会多一个「Project Relay」页面（显示当前项目档案的状态、待办、会话卡与健康），会话面板里也有同名小节。它不随 `recipe install` 复制，单独用 `dsh plugin --profile <profile> add <技能目录>/dsh-plugin/project-relay-view` 安装。
+
 ## 快速开始
 
 装好之后，平时就是说话，不用敲命令：

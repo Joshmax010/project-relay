@@ -455,3 +455,10 @@
 - `_memory_status_line` 优先读 status.json，没有记录回退到 memory.md 的「正在做什么」；`resume` 首屏新增「正在做什么」段（有登记才显示），`resume --full` 的 state.md 行同样用登记内容。
 - 三份 SKILL.md 加「正在做什么」小节与命令参考一行，并写明不要手改 state.md / backlog.md。
 - 测试：新增 tests/test_v3_status.py 5 项，全量 340 tests OK。
+
+### DSH 会话视图插件 v1：project-relay-view（2026-12-20）
+
+- 新增独立 bundle `dsh-plugin/project-relay-view`（`@local/project-relay-view`）：Host 侧注册只读 `GET /api/project-relay/view?sessionId=`，Client 侧在 `conversation.view` 注册「Project Relay」标签、在 `conversation.session.panel.section` 注册同名小节。
+- 展示：项目名 / ID / 路径 / 总目标、status.json 的正在做什么（doing / next / blocked）、待办数、最近 6 张会话卡、校验清单健康、本月 LLM tokens 与上限。
+- 当前会话 cwd 没有 `.project-relay` 时，页面列出本机 registry 的最近项目，显式点选后才读并显示（醒目标「非当前会话档案」）；不自动换项目。
+- 测试：新增 `tests/test_project_relay_view.mjs` / `.py`（buildProjectView）。安装后 `application: applied`、`fiberPhase: active`。
