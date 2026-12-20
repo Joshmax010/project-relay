@@ -132,8 +132,7 @@ window.__ModuleLoader__.load({
     }
 
     function ProjectRelayView(props) {
-      const [picked, setPicked] = React.useState(null)
-      const pair = useProjectRelay(props.sessionId, picked)
+      const pair = useProjectRelay(props.sessionId)
       const st = pair[0], refresh = pair[1]
       const btnStyle = st.busy ? Object.assign({}, S.button, { opacity: 0.5, cursor: 'default' }) : S.button
       const head = h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 } },
@@ -150,27 +149,15 @@ window.__ModuleLoader__.load({
       const d = st.data
       if (!d.ok) return h('div', { style: S.page }, head, h(ErrorBox, { title: errorText(d.error), detail: d.error, retry: refresh }))
       if (!d.found) {
-        const known = d.knownProjects || []
         return h('div', { style: S.page }, head,
           h('div', { style: S.card },
-            h('div', { style: S.sectionTitle }, '当前会话目录没有 Project Relay 档案'),
+            h('div', { style: S.sectionTitle }, '当前会话还没有跟进项目'),
             h('div', { style: S.dim }, '工作目录：' + (d.cwd || '（未知）')),
-            h('div', { style: S.dim }, '在项目根运行 relay init，或把工作目录切到一个有 .project-relay 的项目。')),
-          known.length === 0 ? null : h('div', { style: S.card },
-            h('div', { style: S.sectionTitle }, '本机已知的最近项目（不是当前会话的档案，点击后才显示）'),
-            known.map(function (k) {
-              return h('div', { style: S.row, key: k.path },
-                h('span', { style: S.name }, k.name || k.path),
-                h('span', { style: S.dim }, k.path),
-                h('button', { type: 'button', style: S.button, onClick: function () { setPicked(k.path) } }, '查看'))
-            })))
+            h('div', { style: S.dim }, '在项目里运行 relay status set --session <本会话> 登记，或把工作目录切到一个有 .project-relay 的项目。')))
       }
 
       return h('div', { style: S.page }, head,
         st.error ? h('div', { style: Object.assign({}, S.warn, { marginTop: 8 }) }, '刷新失败，仍显示上次数据。') : null,
-        d.fallback ? h('div', { style: S.banner },
-          h('span', null, '⚠ 非当前会话档案：你正在看「' + ((d.project && d.project.name) || d.root) + '」（' + d.root + '）。当前会话目录：' + (d.cwd || '未知') + '。'),
-          h('button', { type: 'button', style: S.button, onClick: function () { setPicked(null) } }, '返回当前会话')) : null,
         detailBlocks(d))
     }
 
@@ -188,10 +175,10 @@ window.__ModuleLoader__.load({
         const known = d.knownProjects || []
         return h('div', { style: S.page },
           h('h1', { style: S.h1 }, 'Project Relay 总览'),
-          h('div', { style: S.sub }, '本机登记的所有 Project Relay 项目（不跟当前会话走）'),
+          h('div', { style: S.sub }, '本机已知的最近项目（不是当前会话的档案，点击后才显示）'),
           known.length === 0 ? h('div', { style: S.card }, h('div', { style: S.dim }, '本机还没有登记的 Project Relay 项目。'))
             : h('div', { style: S.card },
-                h('h2', { style: S.sectionTitle }, '本机项目 ' + known.length + ' 个'),
+                h('h2', { style: S.sectionTitle }, '本机已知项目 ' + known.length + ' 个'),
                 known.map(function (k) {
                   return h('div', { style: S.row, key: k.path },
                     h('button', { type: 'button', style: S.button, onClick: function () { setPicked(k.path) } }, k.name || k.path),
