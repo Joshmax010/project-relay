@@ -69,6 +69,14 @@ function runPanelData(root) {
   }
 }
 
+function findFollowedProject(sessionId) {
+  for (const k of readKnownProjects()) {
+    const data = runPanelData(k.path)
+    if (data.ok && ((data.agents || []).some((a) => a.session === sessionId) || (data.cards || []).some((c) => c.session === sessionId))) return k
+  }
+  return null
+}
+
 export function apply(ctx) {
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/project-relay/view',
@@ -87,6 +95,10 @@ export function apply(ctx) {
         const cwd = session ? (ctx.workingDirectory?.get?.(session) || session?.header?.cwd || null) : null
         let root = findProjectRoot(cwd)
         if (root) return json(200, Object.assign(runPanelData(root), { cwd: cwd || null }))
+        if (sessionId && session) {
+          const followed = findFollowedProject(sessionId)
+          if (followed) return json(200, Object.assign(runPanelData(followed.path), { cwd: cwd || null, followed: true }))
+        }
         if (picked) {
           const hit = readKnownProjects().find((k) => k.path === picked)
           if (hit) return json(200, Object.assign(runPanelData(hit.path), { cwd: cwd || null, fallback: true }))

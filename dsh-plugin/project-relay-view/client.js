@@ -139,7 +139,7 @@ window.__ModuleLoader__.load({
       const head = h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 } },
         h('div', null,
           h('h1', { style: S.h1 }, 'Project Relay'),
-          h('div', { style: S.sub }, '来自 .project-relay 档案的会话视图' + (st.at ? ' · 更新于 ' + new Date(st.at).toLocaleTimeString() : ''))),
+          h('div', { style: S.sub }, (st.data && st.data.followed ? '当前会话跟进的项目：' + ((st.data.project && st.data.project.name) || st.data.root) : '来自 .project-relay 档案的会话视图') + (st.at ? ' · 更新于 ' + new Date(st.at).toLocaleTimeString() : ''))),
         h('button', { type: 'button', style: btnStyle, disabled: st.busy, onClick: refresh }, st.busy ? '刷新中…' : '刷新'))
 
       if (!st.data) {
