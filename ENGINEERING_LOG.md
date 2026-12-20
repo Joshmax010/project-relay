@@ -464,3 +464,4 @@
 - 会话视图标签按「当前会话的跟进项目」显示：cwd 无档案时按 status.json / 会话卡的 session 字段在本机登记项目里找这个会话的跟进项目（followed:true）；没命中只提示「当前会话还没有跟进项目」，不再列本机项目（总览列表只在侧边栏页）。侧边总览不跟会话走。
 - 当前会话 cwd 没有 `.project-relay` 时，页面列出本机 registry 的最近项目，显式点选后才读并显示（醒目标「非当前会话档案」）；不自动换项目。
 - 测试：`tests/test_v3_panel_data.py`（5 项）+ `tests/test_project_relay_view.mjs` / `.py`。安装后 `application: applied`、`fiberPhase: active`。
+- Windows 上 Python stdout 默认 GBK，被 Node 当 UTF-8 读会乱码：子进程加 `-X utf8` + PYTHONUTF8/PYTHONIOENCODING。

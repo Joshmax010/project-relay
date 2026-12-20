@@ -58,8 +58,9 @@ function runPanelData(root) {
   if (!script) return { ok: false, error: 'panel_data_unavailable' }
   const py = process.env.PROJECT_RELAY_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
   try {
-    const out = execFileSync(py, [script, '--root', root, 'panel-data'], {
+    const out = execFileSync(py, ['-X', 'utf8', script, '--root', root, 'panel-data'], {
       encoding: 'utf8', timeout: 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024,
+      env: Object.assign({}, process.env, { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }),
     })
     const data = JSON.parse(out)
     return Object.assign({}, data, { ok: true, found: true })
