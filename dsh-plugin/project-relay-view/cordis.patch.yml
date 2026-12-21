@@ -1,0 +1,4 @@
+- insert:
+    - id: project-relay-view
+      name: '@local/project-relay-view'
+      config: {}

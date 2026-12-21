@@ -455,3 +455,13 @@
 - `_memory_status_line` 优先读 status.json，没有记录回退到 memory.md 的「正在做什么」；`resume` 首屏新增「正在做什么」段（有登记才显示），`resume --full` 的 state.md 行同样用登记内容。
 - 三份 SKILL.md 加「正在做什么」小节与命令参考一行，并写明不要手改 state.md / backlog.md。
 - 测试：新增 tests/test_v3_status.py 5 项，全量 340 tests OK。
+
+### DSH 会话视图插件 v1：project-relay-view（2026-12-20）
+
+- 新增独立 bundle `dsh-plugin/project-relay-view`（`@local/project-relay-view`）：Host 只做定位后调 `relay panel-data`（唯一懂档案格式的是 relay）；Client 注册 `conversation.view`「Project Relay」、`conversation.session.panel.section` 同名小节、`sidebar.panellist` 左侧入口和 `main` 全局总览页（不跟会话走）。
+- 新增 `relay panel-data`：一次吐出面板要的 JSON（project / goal_summary / 每 Agent 的 doing·next·blocked·updated_at / todos / cards / health / cost）。成本走 `relay_stats.compute_fuse`（summarize + session-card 行）；无统计行显示「未采集」，不摆假 0。
+- 展示：总目标与正在做什么排前（每个 Agent 一行：名字、正在做什么、下一动作、阻塞、登记时间）、待办、最近会话卡、健康、成本；项目 ID / 档案路径收进「档案信息」折叠。
+- 会话视图标签按「当前会话的跟进项目」显示：cwd 无档案时按 status.json / 会话卡的 session 字段在本机登记项目里找这个会话的跟进项目（followed:true）；没命中只提示「当前会话还没有跟进项目」，不再列本机项目（总览列表只在侧边栏页）。侧边总览不跟会话走。
+- 当前会话 cwd 没有 `.project-relay` 时，页面列出本机 registry 的最近项目，显式点选后才读并显示（醒目标「非当前会话档案」）；不自动换项目。
+- 测试：`tests/test_v3_panel_data.py`（5 项）+ `tests/test_project_relay_view.mjs` / `.py`。安装后 `application: applied`、`fiberPhase: active`。
+- Windows 上 Python stdout 默认 GBK，被 Node 当 UTF-8 读会乱码：子进程加 `-X utf8` + PYTHONUTF8/PYTHONIOENCODING。
