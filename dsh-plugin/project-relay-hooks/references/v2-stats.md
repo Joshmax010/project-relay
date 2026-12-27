@@ -1,137 +1,85 @@
-# 卷三 3.4：成本实测与阈值调优（计数口径、报告、调优规程、保险丝）
+# 成本统计与保险丝（计数口径与当前实现契约）
 
-实现：`scripts/relay_stats.py`（计数、报告、调优、保险丝）+ `scripts/relay_flow.py`
-接线（采集/汇总/接手三处）+ `relay stats` CLI。计划依据：计划分卷 03 §3.4、
-S1（三刻度）、S7（注入预算与三层检索）。
+实现：`scripts/relay_stats.py`（纯标准库）+ `scripts/relay_flow.py` 接线
+（采集、汇总、会话卡、`resume` 成本段与 `panel-data`）。
 
-## 1. 位置规则：统计数据住在仓外
+> 当前版本只保留**记录层**（record-only 统计行）和**成本保险丝**
+> （`compute_fuse` / `evaluate_fuse` / `fuse_tripped`）。早期的 `relay stats` CLI
+> 报告（`build_report` / `render_report`）、阈值调优规程（`--tune-knob`、`tuning.jsonl`、
+> 自动回退写 lessons）已在精简时从代码中删除，不再是可用功能，也不要按旧命令调用。
+> 阈值参数请直接编辑 `.project-relay/state/config.json`（由 `relay_flow.load_config` 读取并校验）。
+> `v2-flow.md` 命令清单中的「已删命令」仅指没有对应 CLI 子命令；`relay_stats.py` 模块本身
+> 仍由 `relay_flow.py` 内部加载使用。
 
-统计行住在 `<store-root>/stats/<key>-<slug>/`（由仓目录的
-`<root>/projects/<name>` 布局推导；非常规布局回退到仓内 `stats/`）。
-这样设计同时满足两条硬约束：
+## 1. 存储位置与本机隔离
 
-- **每次接手都记**（§3.4 要求），又不改动仓目录树——resume 的 1–3、5 段
-  严格只读、仅第 4 段可写的契约原样成立，零写测试无需改动。
-- **绝不上报**：同步包只读仓目录本身，统计连仓都没进，换设备也带不走；
-  校验清单只覆盖 `archive/`，统计也不影响档案完整性。
+统计行住在**项目档案内**的 `<项目根>/.project-relay/stats/` 目录，文件包括：
 
-## 2. 计数口径
+- `capture.jsonl`：采集统计行
+- `summarize.jsonl`：汇总统计行
+- `session-card.jsonl`：会话卡成本统计行
+- `handoff.jsonl`：接手注入统计行
+- `fuse.json`：最近一次 `evaluate_fuse` 持久化的保险丝状态（含触发/解除时间）
+
+虽然位于档案目录内，它属于**本机数据**，两条过滤规则共同保证它不外传、不误报损坏：
+
+- **不进 ZIP**：`relay_sync._is_payload_file` 只收外层固定文件、`receipts/` 和 `agents/` 下的可发布内容，外层 `stats/` 不在白名单内，因此永远不会被打进交接 zip（`agents/<agent>/stats/` 也在 `_LOCAL_ONLY_AGENT_DIRS` 中被排除）。
+- **不进完整性清单**：`relay._manifest_files` 显式跳过 `stats/` 前缀（以及 `is_local_only_path()` 认定的本机状态），因此 capture / card 追加统计行不会导致下一次 `resume` 报 checksum 不符。
+
+所有统计函数尽量容错：业务主流程通过 `_record_stats_safe` 调用统计写入，统计写失败不会反过来让 capture / summarize / card 失败。
+
+## 2. 计数口径与通用约定
+
+- 每行是一个 JSON 对象（JSONL 追加写），同时带 ISO 时间 `at` 和浮点 `at_epoch` 供时间窗口计算。
+- **token 估算口径**：没有宿主分词器时，`tokens_for_chars(n) = ceil(n * 2 / 3)`（即约 `字符数 / 1.5`）。调用方传入 `--llm-usage '{"calls":…,"input_tokens":…,"output_tokens":…}'`（JSON）时记为实测（`llm_measured: true`），否则按字符估算（`llm_measured: false`）。
+- `llm_tokens` 口径：`relay_stats._row_llm_tokens` 优先取 `llm_tokens` 字段；旧行没有该字段时回退为 `llm_in_tokens + llm_out_tokens`。
 
 ### 2.1 采集行（`capture.jsonl`，零 LLM）
 
-每次采集一行：时间（ISO + epoch）、工具、采集条目数（去重为 0）、
-工作区指纹变化文件数（降级条目为 null）、采集耗时（秒）、
-deduped/degraded 标志。采集本身不调模型，故无 token 字段。
+`record_capture` 字段：`tool`（即 agent 名）、`session`、`entries`（去重命中时为 0）、`changed_files`（相对上一条采集的代码指纹变动文件数，降级条目可能为 null）、`duration_s`（保留 3 位小数）、`deduped`、`degraded`。采集不调模型，无 token 字段。
 
 ### 2.2 汇总行（`summarize.jsonl`）
 
-每次汇总一行（含 noop/降级/成支行，报告算均值时只取有效行）：
-触发源 `source` + 触发刻度 `trigger`（显式值优先；缺省时按源映射：
-resume-backfill→handoff，manual/accept→manual，pack→pack，其余→other；
-milestone/volume/time 三刻度目前只能由显式 `--trigger` 传入，因为现有
-调用方不推导刻度）、新原料条数与估算 tokens（条目正文字符/1.5）、
-旧摘要 tokens（汇总前状态管理块字符/1.5）、LLM 调用次数与 in/out tokens、
-拼装层与 LLM 层字符数、档案净增量 tokens（四档案文件字符增量/1.5）。
+`record_summarize` 字段：`source`（来源，默认 `scales`）、`trigger`（触发刻度：`milestone` / `volume` / `time` / `handoff` / `manual` / None，由 `--trigger` 或调用参数传入）、`entry_count`、`entry_range`、`new_raw_tokens_est`、`old_summary_tokens_est`、`llm_calls`、`llm_in_tokens`、`llm_out_tokens`、合计 `llm_tokens`、`llm_measured`、`assembled_chars`、`semantic_chars`、`archive_delta_tokens`（4 个记忆文件字符增量的估算 token）、`noop`、`degraded`、`branched`、`fused`（本次是否因周保险丝被降级为纯拼装）。
 
-- **拼装 vs LLM 划分**：无模型调用时（确定性占位或接手自动纠正文本），
-  全部语义文本计入拼装层；调用方传入语义文本时，状态管理块计入拼装层、
-  传入文本计入 LLM 层。接手自动纠正文本是工具生成的（零模型调用），
-  故计入拼装层——保险丝降级时它也不被丢弃。
-- **实测 vs 估算**：调用方传 `llm_usage={calls, input_tokens, output_tokens}`
-  时记为实测；传入语义文本但无用量时记一次估算调用（输入 = 新原料 +
-  旧摘要估算，输出 = 语义文本估算）；纯拼装记零调用且为实测（工具可证明
-  自己没调模型）。报告里实测与估算分开列，不混算。
+- **拼装 vs LLM**：纯确定性拼装（无 `semantic_text`）记 `llm_calls = 0`、`llm_measured = true`；传入语义文本但无用量时记一次估算调用。
+- `compute_fuse` 统计周/月成本时会过滤掉 `noop` 的汇总行。
 
-### 2.3 接手行（`handoff.jsonl`）
+### 2.3 会话卡行（`session-card.jsonl`）
 
-每次接手一行：注入 tokens 分层实测（索引层 = 导航 + 目标 + 状态顶部；
-时间线层 = 待办；全文层 = 实际纳入的决策/教训，全文或仅标题，裁剪后
-的纳入量为准；均为字符/1.5 估算）、对账差异分类计数（基线后改动文件数、
-缺失文件数、分支不一致、暂存区不符、校验清单不符）、补汇总次数、
-上次汇总 LLM tokens、**单次接手总成本 = 上次汇总 LLM + 本次注入**。
+`record_session_card` 字段：`agent`、`session`、`stage`（`session-end` / `milestone`）、`semantic_chars`、`llm_calls`、`llm_in_tokens`、`llm_out_tokens`、`llm_tokens`、`llm_measured`。
 
-- **上次汇总的口径**：接手开始时最近的汇总行；本次接手触发的补汇总
-  计入下一次接手的上次汇总，不计入本次。否则补汇总的成本会被算两次。
-- **漏记率代理**：对账差异中“基线后改动文件”类占比。它是代理指标，
-  不是漏记率本身——对账差异还含过期类（缺失文件、分支漂移），报告里
-  按代理标注，不写成实测漏记率。
+- 会话卡文本也是模型生成的，**它的 LLM tokens 和汇总 LLM tokens 一起计入周保险丝与月度软上限**，避免卡片成为不计成本的旁路。
+- 没传 `llm_usage` 时记 `calls = 1`、`input_tokens = 0`、`output_tokens = tokens_for_chars(semantic_chars)`、`llm_measured = false`（提示词成本在 relay 侧不可知，只算卡正文）。
 
-## 3. 报告：`relay stats [--weeks N]`
+### 2.4 接手行（`handoff.jsonl`）
 
-按周/按项目输出本地报告：各计数均值与 P95（P95 用 nearest-rank 法；
-采集耗时均值保留 3 位小数，否则亚秒耗时全被四舍五入成 0）、三刻度
-各自的触发占比（全部占比 + 刻度内占比）、周成本曲线（汇总 LLM +
-接手注入）、规则生成的调优建议、保险丝状态。报告首段直接回答计划的
-三个问题：每接力一次平均花多少 tokens、其中 LLM 汇总占多少、
-三刻度谁最常触发。
+`record_handoff` 字段：分层注入估算 tokens（`injection_index_tokens`、`injection_timeline_tokens`、`injection_full_tokens`、`injection_total_tokens`、`injection_estimated: true`）、`reconcile`（对账差异分类计数）、`reconcile_total`、`unrecorded_proxy`（`changed_files` 占全部对账差异的比例，只是漏记代理指标）、`catchup_summaries`、`prev_summarize_llm_tokens`、`total_cost_tokens = prev_summarize_llm_tokens + injection_total_tokens`。
 
-调优建议规则（全部带证据，不凭空出现）：时间刻度从未独立触发且改动量
-总先到 → 时间阈值可放宽；改动量占刻度触发八成以上 → 上调改动量阈值；
-接力成本中 LLM 汇总占七成以上 → 上调汇总阈值或下调注入预算（一次只动
-一个）；保险丝触发 → 先查触发逻辑；月度软上限告警 → 仅提示上调上限；
-窗口无数据 → 明说暂无依据。
+- 默认只读会话卡的 `resume`（`resume_cards`）也会记录一行 handoff（会话卡注入 tokens 计入其中），同时保持档案业务文件零写入。
 
-## 4. 调优规程：`relay stats --tune-knob K --tune-value V [--tune-note T]`
+## 3. 配置旋钮（直接改 `.project-relay/state/config.json`）
 
-旋钮（一次只动一个，一次调用只改一个配置键）：改动量文件数
-`volume_files`（→threshold_files ≥1）、改动量行数 `volume_lines`
-（→threshold_lines ≥1）、时间天数 `time_days`（≥1）、注入预算
-`inject_budget`（→inject_budget_tokens，500–8000，S7 护栏）、预压缩采样
-上限 `precompress_sample_cap`（→precompress_sample_cap，None 表不采样）。
+配置由 `relay_flow.load_config` 合并 `DEFAULT_CONFIG` 与 `<store>/state/config.json` 并做类型/范围校验：
 
-- **护栏**：单次变动不超过原值的 ±50%（从 None 首次设值除外，无步长可量）；
-  超护栏、越硬范围、未知旋钮、非整数一律拒绝，配置与决策行不落盘。
-- **决策记录**（`tuning.jsonl`）：每次调整一行，含调整前两周的接手均值与
-  次数；评估时补后两周对照。`relay stats --eval-tune` 在后窗口满两周后
-  （或测试用强制）评估：后均值严格低于前均值且两边都有接手数据才算改善；
-  任一边无数据则保持待评估，不计入失败。
-- **回退**：连续两次评估无改善 → 旋钮回到 streak 开始前的值，写一条
-  rollback 行，并把结论追加进 `archive/lessons.md`（新 L 编号，附两次
-  调整的旧→新值与 tuning 行引用），随后刷新校验清单。评估时跳过已回退
-  的 streak，不重复回退。
+- 汇总三刻度阈值：`threshold_files`（默认 `10`）、`threshold_lines`（默认 `800`，增删行数之和）、`time_days`（默认 `7`）。
+- 会话卡上限：`session_card_char_cap`（默认 `3000`）。
+- 注入预算：`inject_budget_tokens`（默认 `2000`）。
+- 月度软上限：`monthly_llm_token_cap`（默认 `200000`，设 `null` 关闭告警）。`_read_config` 优先读 `state/config.json`，兼容旧的外层 `config.json`。
+- 其他校验过的键：`pending_cap`、`raw_cap_mb`、`queue_timeout_seconds`、`precompress_sample_cap`（null 或正整数）、`chain_compress_threshold`（默认 200）、`chain_compress_keep`（默认 10）、`fingerprint_threshold_s`（默认 30.0）、`exclude_globs` / `fingerprint_excludes`（字符串列表）、`smoke_command`（null 或字符串）、`scope`（null 或字符串）。
+- 非法类型或负数会直接抛 `RelayError` 拒绝执行，不会静默回退默认值。
 
-预压缩采样上限的语义：设值后 precompress 只取最近 N 条 pending 原料
-算 digest/numbers；默认值 None 保持旧行为不变。采样会改变汇总输入，
-故只在用户显式调优时生效，报告与文档均明示这一点。
+## 4. 保险丝：周飙升熔断 + 月度软上限
 
-## 5. 保险丝：周飙升自动降级，月度软上限只告警
+### 4.1 周飙升保险丝（硬熔断，作用于汇总与写会话卡）
 
-- **周飙升保险丝**：本周汇总 LLM tokens ≥5000 且超上周 3 倍时触发
-  （上周无数据则无基线，不触发；5000 地板防小项目因一次汇总误触发）。
-  触发后汇总降级为只拼装：调用方传入的语义文本被丢弃，汇总行标 fused；
-  工具生成的自动文本（零模型调用）不受影响；接手输出头部以保险丝告警
-  横幅先行（与带病横幅同机制）。保险丝在周成本回落到条件以下时自动
-  清除；`relay stats --clear-fuse` 可人工清除（下次评估仍满足条件会
-  重新触发）。
-- **月度软上限**：配置 `monthly_llm_token_cap`（默认 200000；显式设 null
-  可关闭告警；观察 `resume` 成本段后再调），当月汇总 LLM
-  超上限时只在报告与保险丝状态里告警，永不降级、永不拦截汇总。
-- **实现位置**：每次汇总前评估保险丝并持久化状态；接手只做纯计算
-  （不写状态），接手读路径保持零写。
+- **触发条件**（`compute_fuse`）：最近 7 天的 LLM tokens（非 noop 汇总行 + 全部会话卡行）≥ `FUSE_SPIKE_FLOOR_TOKENS`（5000）**且**严格大于最近 8–14 天（上周窗口）tokens 的 3 倍（`FUSE_SPIKE_RATIO = 3.0`）。上周窗口为 0 视为无基线，不触发；用严格 `>` 比较。
+- **触发后的效果**：
+  1. **写会话卡被拒**：`write_session_card` 检查 `compute_fuse(store_dir)['tripped']`，为真时抛出 `RelayError`（「成本保险丝已触发，会话卡暂停写入」）。通过 `hook stop` 调用时写卡异常只作为 `card.error` 返回，不阻断 capture 和 enforce。
+  2. **汇总降级为确定性拼装**：`_summarize_locked` 用 `fuse_tripped`（内部调 `evaluate_fuse`）检查；若触发且本次传了非自动生成的 `semantic_text`，则丢弃该语义文本并标 `fused=True`，按零模型调用的确定性拼装写状态块与计数（`summarize.jsonl` 行里 `fused: true`）。汇总本身**不会中止**，状态块照常落盘。
+- **自动恢复**：窗口内 tokens 随时间滑动回落到阈值以下时自动解除（没有 `--clear-fuse` 命令；`evaluate_fuse` 会把触发/解除转换时间记入 `stats/fuse.json` 的 `tripped_at` / `cleared_at`）。在 `resume`（只读默认路径）与 `panel-data` 中只调用纯计算的 `compute_fuse` 并渲染成本横幅，不在只读路径写 `fuse.json`。
 
-## 6. 两周实测待办（本片明确不交付，绝不伪造）
+### 4.2 月度软上限（只告警，不阻断也不降级）
 
-计划验收要求“在 dogfooding 项目上连续运行至少两周并完成一次有数据
-支撑的阈值调整”。两周数据现在不存在，本片只交付计数、报告、调优规程
-与保险丝的完整机制，并用合成数据与时间注入测试钉死行为。后续步骤：
-
-1. 在 dogfooding 项目（3.5）上连续运行至少两周，积累真实采集/汇总/
-   接手行；
-2. 跑 `relay stats` 回答三个问题，确认分布与建议规则在真实数据上成立；
-3. 用 `relay stats --tune-knob` 做一次有数据支撑的调整并留档，满两周后
-   用 `--eval-tune` 评估改善情况；
-4. 在 Windows 真机上重跑本片测试与 `relay stats`，确认换行/路径差异
-   不影响计数（沙箱与 3.3 同理，无法复现 Windows 字节行为）。
-
-## 7. 偏离与边界
-
-- **统计住仓外**（见 §1）：为保 resume 零写契约而做的有意设计，不是
-  计划原文的写法；计划只说“本地统计”，未定落点。
-- **触发刻度来源**：milestone/volume/time 三类目前只接受显式传入
-  （`summarize --trigger` 或 API 参数）；现有调用方（scales 建议、pack、
-  接手兜底）不推导刻度，故报告里 scale 类行在显式传入前为空——这是
-  诚实的缺口，不是统计 bug；接 scales 触发判定到汇总调用是后续接线工作。
-- **token 均为估算**（除调用方上报的用量外）：字符/1.5 是 S7 定下的口径，
-  报告永远标注实测/估算分离。
-- **保险丝看汇总 LLM + 会话卡 LLM**：接手注入 tokens 不计入保险丝（注入是
-  只读消费，不产生模型调用费用）；月度上限同理。
+- 当月 LLM tokens（同样含汇总 + 会话卡）超过 `monthly_llm_token_cap` 时仅置 `cap_alert: true`。
+- 在 `resume` 的「成本保险丝」段和 `panel-data` 的 fuse 字段里可见，**不会仅因月度超上限而熔断**；写卡和正常带语义汇总仍照常进行。

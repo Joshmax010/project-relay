@@ -7,11 +7,16 @@
 
 ## 记忆仓
 
-- 根目录：`<项目根目录>/.project-relay/`（`init` 时建，`.gitignore` 兜底，
-  默认不进 git；换设备只走 ZIP）。不再有全局注册表、项目键、`~/.project-relay/`。
+- 根目录：`<项目根目录>/.project-relay/`（`init` 时建，`.gitignore` 和
+  `.git/info/exclude` 兜底，默认不进 git；换设备只走 ZIP）。项目身份由根目录下的
+  `project.json`（含稳定 `project_id`、`schema_version`）认定；不再有远端键或弱身份键。
+  本机 `~/.project-relay/registry.json` **只是定位缓存**（可用环境变量
+  `PROJECT_RELAY_HOME` 改位置）：供 `relay locate` / `relay open` 按名字找项目，
+  可重建、不算项目身份，不进 ZIP，也不进完整性清单。
 - 外层（总目标与总记忆，要精简）：`goal.md`、`state.md`、`backlog.md`、
   `decisions.md`、`stack.md`、`outlook.md`、`index.md`（指路表）、`receipts/`、
-  `state/`（目标机件暂存）、`checksum-manifest.json`（整树完整性清单）。
+  `state/`（目标机件暂存）、`checksum-manifest.json`（整树完整性清单，排除锁文件、
+  `stats/` 与 `is_local_only_path()` 认定的本机状态文件）以及 `project.json`。
 - 各家目录 `agents/<agent>/`：`memory.md`、`decisions.md`、`lessons.md`、
   `backlog.md`、`changes.md`、`goal.md`、`log.jsonl`、`raw/`、`state/`、`tx/`、
   `backups/`。现役只有 `deepseek-harness/`（DSH，弱档，技能目录）有全套骨架；
@@ -29,10 +34,16 @@
 
 ## 项目身份
 
-- 身份就是项目根目录本身：给项目根目录就指向根目录下的 `.project-relay/`，
-  不再有 remote 键、弱身份键、注册表与迁移。
+- 身份以项目根目录下的 `.project-relay/project.json` 为准（`project_id` 在迁移后保持不变），
+  目录位置决定当前读写哪一份档案；不再有 remote 键、弱身份键。
+- 本机定位缓存 `~/.project-relay/registry.json` 只加速查找、可重建：
+  `relay project move --to <新目录>` 迁移项目目录并保留 `project_id`，
+  `relay project adopt` 把已有档案登记进本机缓存，`relay project upgrade` 补齐 `schema_version`
+  并刷新 checksum 清单。
 - `relay init` 在项目根目录建档；`relay agents` 打印指路表（哪个 Agent 的
-  记忆文件在哪）。
+  记忆文件在哪）。「正在做什么」由 `relay status set --agent <名> --doing "…"` 写入
+  `agents/<agent>/state/status.json`（该文件不在 local-only 排除清单内，会进完整性清单），
+  供 `resume` 和 `panel-data` 展示，不要手改 `state.md`。
 - 项目仓目录只在 init / import-zip 时创建；日常命令查不到档案只报错并提示 init。
 
 ## 目标层（唯一需要人确认的内容）
