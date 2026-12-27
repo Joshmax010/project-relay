@@ -60,7 +60,6 @@ BODY_DELIM = '\n---relay-body---\n'
 SEMANTIC_PLACEHOLDER = '<!-- relay:semantic pending -->'
 
 
-_FORK_MOD = None
 
 def _parse_fact_line(line):
     """'- key：value' / '- key: value' -> (key, value) or None."""
@@ -964,42 +963,21 @@ def _compute_overall_memory(store_dir, toplevel, agents, corrections):
 
 
 def _fork_module():
-    """Lazy relay_fork load (plan part 03, step 3.3). A fork bug must
-    never break flow import, and the module is loaded on write paths
-    (summarize) and read-only rendering (resume), never as part of
-    an archive write itself."""
-    global _FORK_MOD
-    if _FORK_MOD is None:
-        mod = sys.modules.get('relay_fork')
-        if mod is None:
-            spec = importlib.util.spec_from_file_location(
-                'relay_fork', _HERE / 'relay_fork.py')
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules['relay_fork'] = mod
-            spec.loader.exec_module(mod)
-        _FORK_MOD = mod
-    return _FORK_MOD
+    """Lazy relay_fork load via relay.load_sibling (single sys.modules copy).
 
-
-_STATS_MOD = None
+    Never breaks flow import, and fork logic is loaded on write paths
+    (summarize) and read-only rendering (resume), never as part of an
+    archive write itself."""
+    return relay.load_sibling('relay_fork')
 
 
 def _stats_module():
-    """Lazy relay_stats load (plan part 03, step 3.4). Same discipline as
-    _fork_module: a stats bug must never break flow import, and every
-    stats write is additionally guarded so it can never fail the
-    capture/summarize/resume operation it measures."""
-    global _STATS_MOD
-    if _STATS_MOD is None:
-        mod = sys.modules.get('relay_stats')
-        if mod is None:
-            spec = importlib.util.spec_from_file_location(
-                'relay_stats', _HERE / 'relay_stats.py')
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules['relay_stats'] = mod
-            spec.loader.exec_module(mod)
-        _STATS_MOD = mod
-    return _STATS_MOD
+    """Lazy relay_stats load via relay.load_sibling (single sys.modules copy).
+
+    Same discipline as _fork_module: a stats bug must never break flow
+    import, and every stats write is additionally guarded so it can never
+    fail the capture/summarize/resume operation it measures."""
+    return relay.load_sibling('relay_stats')
 
 
 def _record_stats_safe(fn, *args, **kwargs):

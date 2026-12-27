@@ -49,10 +49,14 @@ goal/log/raw/state（last-summary + summaries）、receipts、目标机件暂存
 2. 脱敏复扫（`_redact_payload`）：每份负载文本当不可信输入重扫；原料条目
    字段级脱敏（体部全文、头部除验算字段外），其余文件全文脱敏；非 UTF-8
    文件拒绝导出；复扫后验算字段损坏即中止，什么都不改。
-3. 导出质量闸门（batch 9，`_export_quality_gaps`，结果写进
+3. 导出质量闸门（batch 9 / S1，`_export_quality_gaps`，结果写进
    `manifest.quality_gaps` 并列在命令行）：采集语义未填、基线 commit 本地
    不可解析、待办 Owner/验证字段被截断、目标收据与 goal.md 不一致。
-   `export-zip --strict` 遇 block 级缺口拒绝产包。
+   严重级：「最新采集条目语义未填」与「目标与**最新**确认收据的 `goal_hash`
+   不一致且无有效暂定态（`state/goal-tentative.json`）或待本机确认导入态」为
+   `block`；基线 commit 不可解析、历史条目语义未填、待办字段截断、目标有内容
+   但完全没有收据为 `warn`（历史旧收据天然与当前目标不同，不单独报错）。
+   `export-zip --strict` 遇 block 级缺口拒绝产包且不写目标路径。
 4. 写 zip（目标已存在拒绝覆盖）。
 
 ## 5. 导入管线（`import_bundle` / `import_zip`）

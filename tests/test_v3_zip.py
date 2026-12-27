@@ -513,6 +513,70 @@ class TestZipHandoff(V3Base):
         self.assertEqual([], [g for g in gaps
                               if g['code'] == 'semantic_pending'])
 
+    def test_quality_gate_no_false_goal_receipt_gap_after_goal_change(self):
+        """S1: superseded goal-0001 receipt must not flag after V2 is confirmed."""
+        from v3_helpers import GOAL_TEXT
+        root = self.init()
+        self.confirm_goal(root)
+        text_v2 = GOAL_TEXT.replace('演示能跑起来', '演示能跑起来并通过冒烟')
+        self.confirm_goal(root, text_v2)
+        receipts = sorted((self.store_dir(root) / 'receipts').glob('goal-*.json'))
+        self.assertEqual(2, len(receipts))
+        payload = sync._collect_payload(self.store_dir(root))
+        gaps = sync._export_quality_gaps(root, payload)
+        self.assertEqual([], [g for g in gaps if g['code'] == 'goal_receipt_mismatch'])
+        # Normal (non-strict) export passes and emits no receipt warnings.
+        result = sync.export_zip(root, Path(self.temp.name) / 'v2.zip')
+        self.assertEqual([], [g for g in result['quality_gaps']
+                              if g['code'] == 'goal_receipt_mismatch'])
+
+    def test_quality_gate_tampered_goal_is_block_and_strict_refuses(self):
+        """S1: editing goal.md behind confirm's back trips block + strict refusal."""
+        from v3_helpers import GOAL_TEXT
+        root = self.init()
+        self.confirm_goal(root)
+        goal_path = self.store_dir(root) / 'goal.md'
+        goal_path.write_bytes(GOAL_TEXT.replace('只做演示', '偷偷加上部署').encode('utf-8'))
+        payload = sync._collect_payload(self.store_dir(root))
+        gaps = [g for g in sync._export_quality_gaps(root, payload)
+                if g['code'] == 'goal_receipt_mismatch']
+        self.assertEqual(1, len(gaps))
+        self.assertEqual('block', gaps[0]['severity'])
+        # Only latest receipt is cited (not every historical receipt).
+        self.assertIn('goal-0001.json', gaps[0]['files'][0])
+        zip_path = Path(self.temp.name) / 'tampered-strict.zip'
+        with self.assertRaises(SyncError):
+            sync.export_zip(root, zip_path, strict=True)
+        self.assertFalse(zip_path.exists())
+        # Non-strict export still ships the zip (gap is visible in manifest).
+        ok_zip = Path(self.temp.name) / 'tampered-nonstrict.zip'
+        info = sync.export_zip(root, ok_zip, strict=False)
+        self.assertTrue(ok_zip.is_file())
+        self.assertEqual(1, len([g for g in info['quality_gaps']
+                                 if g['code'] == 'goal_receipt_mismatch']))
+
+    def test_quality_gate_tentative_goal_is_not_tampered(self):
+        """S1: a valid --tentative adoption has no receipt and must not block strict."""
+        from v3_helpers import GOAL_TEXT
+        root = self.init()
+        self.confirm_goal(root)
+        relay.goal_draft(root, GOAL_TEXT.replace('只做演示', '暂定范围'))
+        relay.goal_confirm(root, tentative=True)
+        payload = sync._collect_payload(self.store_dir(root))
+        gaps = sync._export_quality_gaps(root, payload)
+        self.assertEqual([], [g for g in gaps if g['code'] == 'goal_receipt_mismatch'])
+
+    def test_quality_gate_unconfirmed_goal_without_receipt_warns(self):
+        """S1: goal text written without any receipt is warn-level, not block."""
+        from v3_helpers import GOAL_TEXT
+        root = self.init()
+        (self.store_dir(root) / 'goal.md').write_text(GOAL_TEXT, encoding='utf-8')
+        payload = sync._collect_payload(self.store_dir(root))
+        gaps = [g for g in sync._export_quality_gaps(root, payload)
+                if g['code'] == 'goal_receipt_mismatch']
+        self.assertEqual(1, len(gaps))
+        self.assertEqual('warn', gaps[0]['severity'])
+
 
 if __name__ == '__main__':
     import unittest

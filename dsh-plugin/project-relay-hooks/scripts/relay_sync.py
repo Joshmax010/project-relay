@@ -151,25 +151,16 @@ def _collect_payload(store_dir):
 # Lazy singletons: must exist at module level -- _flow() and
 # _template_state_values() both test them with `is None` first, and an
 # unassigned global raises NameError on first use (batch 18 catch).
-_FLOW = None
 _TEMPLATE_STATE_VALUES = None
 
 
 def _flow():
-    """relay_flow, loaded once (single source of truth for redact patterns,
-    summarize, and queue observation). Reuses the process-wide copy when
-    one is registered, so its RelayError is the same class as this
-    module's (both load the same relay copy; see the module top)."""
-    global _FLOW
-    if _FLOW is None:
-        mod = sys.modules.get('relay_flow')
-        if mod is None:
-            spec = importlib.util.spec_from_file_location('relay_flow', _HERE / 'relay_flow.py')
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules['relay_flow'] = mod
-            spec.loader.exec_module(mod)
-        _FLOW = mod
-    return _FLOW
+    """relay_flow via relay.load_sibling: one process-wide copy in sys.modules.
+
+    Single source of truth for redact patterns, summarize, and queue
+    observation. Reusing sys.modules keeps its RelayError identical to
+    this module's and honours test-harness loading and patches."""
+    return relay.load_sibling('relay_flow')
 
 
 def _compact_ts(iso):
@@ -1242,25 +1233,67 @@ def _export_quality_gaps(toplevel, payload):
                         '%s（%s）的 Owner 行验证字段被截断：%s'
                         % (tid, rel, stripped[:60]),
                         [rel]))
-    # 4. goal receipt must still certify the goal bytes.
+    # 4. goal receipt must still certify the goal bytes (S1 fix).
+    # Only the LATEST receipt certifies goal.md -- earlier receipts in
+    # receipts/goal-*.json are superseded history and naturally differ after
+    # a legitimate goal change. Mirrors relay.goal_status(): a mismatch is
+    # 'tampered' (block-level) unless the goal is in a valid tentative state
+    # (state/goal-tentative.json, which ships in the payload) or an imported
+    # goal awaiting local confirmation. When no receipt exists at all,
+    # unconfirmed non-skeleton goal content is reported as a warning.
     goal = payload.get('goal.md')
     if goal is not None:
         goal_sha = _sha256(goal)
-        for rel in sorted(payload):
-            if not (rel.startswith('receipts/goal-')
-                    and rel.endswith('.json')):
-                continue
+        receipt_rels = sorted(
+            rel for rel in payload
+            if rel.startswith('receipts/goal-') and rel.endswith('.json'))
+        latest_rel = receipt_rels[-1] if receipt_rels else None
+        receipt = None
+        if latest_rel is not None:
             try:
-                receipt = json.loads(payload[rel].decode('utf-8'))
+                parsed = json.loads(payload[latest_rel].decode('utf-8'))
+                if isinstance(parsed, dict):
+                    receipt = parsed
             except (ValueError, UnicodeDecodeError):
-                continue
-            recorded = receipt.get('goal_hash') if isinstance(receipt, dict) else None
-            if recorded and recorded != goal_sha:
-                gaps.append(_quality_gap(
-                    QUALITY_GAP_GOAL_RECEIPT, QUALITY_WARN,
-                    '%s 记录的 goal_hash 与 goal.md 不一致'
-                    % rel.rsplit('/', 1)[-1],
-                    [rel, 'goal.md']))
+                receipt = None
+        recorded = receipt.get('goal_hash') if receipt else None
+        if recorded != goal_sha:
+            non_tampered = False
+            t_raw = payload.get('state/goal-tentative.json')
+            if t_raw:
+                try:
+                    t_rec = json.loads(t_raw.decode('utf-8'))
+                    if isinstance(t_rec, dict) and t_rec.get('content_hash') == goal_sha:
+                        non_tampered = True
+                except (ValueError, UnicodeDecodeError):
+                    pass
+            # Local import-pending marker (local-only, not in payload, but
+            # present in this machine's store) also exempts an imported goal.
+            imp_path = Path(toplevel) / relay.STORE_DIRNAME / 'state' / 'goal-imported.json'
+            if imp_path.is_file():
+                try:
+                    i_rec = json.loads(imp_path.read_text(encoding='utf-8'))
+                    if isinstance(i_rec, dict) and i_rec.get('source_goal_hash') == goal_sha:
+                        non_tampered = True
+                except (ValueError, OSError):
+                    pass
+            if not non_tampered:
+                if latest_rel is not None:
+                    gaps.append(_quality_gap(
+                        QUALITY_GAP_GOAL_RECEIPT, QUALITY_BLOCK,
+                        '%s（最新收据）记录的 goal_hash 与 goal.md 不一致：'
+                        '目标已被改动或未经确认，请先 goal confirm 或恢复目标'
+                        % latest_rel.rsplit('/', 1)[-1],
+                        [latest_rel, 'goal.md']))
+                else:
+                    text = goal.decode('utf-8', errors='replace')
+                    status_m = re.search(r'^状态：(.+?)\s*$', text, re.M)
+                    declared = status_m.group(1) if status_m else None
+                    if declared not in ('未建', '无') and len(text.strip()) > 0:
+                        gaps.append(_quality_gap(
+                            QUALITY_GAP_GOAL_RECEIPT, QUALITY_WARN,
+                            'goal.md 有目标内容但没有任何确认收据（未确认目标）',
+                            ['goal.md']))
     return gaps
 
 

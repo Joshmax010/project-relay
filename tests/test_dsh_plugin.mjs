@@ -74,6 +74,7 @@ function makeCtx(cwd, warnings) {
     ['scripts/relay_stats.py', 'scripts/relay_stats.py'],
     ['scripts/relay_sync.py', 'scripts/relay_sync.py'],
     ['scripts/relay_work.py', 'scripts/relay_work.py'],
+    ['scripts/install.sh', 'scripts/install.sh'],
     ['SKILL.md', 'SKILL.md'],
     ['LICENSE', 'LICENSE'],
   ]
@@ -82,9 +83,16 @@ function makeCtx(cwd, warnings) {
     const bundled = fs.readFileSync(path.join(pluginDir, bundledRel))
     assert.ok(
       source.equals(bundled),
-      'bundled copy drifted from source: ' + bundledRel + ' - re-copy it from ' + sourceRel,
+      'bundled copy drifted from source: ' + bundledRel + ' - run `python scripts/sync_mirrors.py`',
     )
   }
+
+  // skills/project-relay/SKILL.md must also match root SKILL.md byte for byte.
+  const skillsSkillMd = fs.readFileSync(path.join(repoRoot, 'skills', 'project-relay', 'SKILL.md'))
+  assert.ok(
+    fs.readFileSync(path.join(repoRoot, 'SKILL.md')).equals(skillsSkillMd),
+    'skills/project-relay/SKILL.md drifted from root SKILL.md - run `python scripts/sync_mirrors.py`',
+  )
 
   const refDir = path.join(repoRoot, 'references')
   for (const name of fs.readdirSync(refDir)) {
@@ -92,6 +100,15 @@ function makeCtx(cwd, warnings) {
     const bundledPath = path.join(pluginDir, 'references', name)
     assert.ok(fs.existsSync(bundledPath), 'missing bundled reference: ' + name)
     assert.ok(source.equals(fs.readFileSync(bundledPath)), 'bundled reference drifted: ' + name)
+  }
+
+  // Template skeletons are mirrored into the plugin too.
+  const tplDir = path.join(repoRoot, 'assets', 'template-v2')
+  for (const name of fs.readdirSync(tplDir)) {
+    const source = fs.readFileSync(path.join(tplDir, name))
+    const bundledPath = path.join(pluginDir, 'assets', 'template-v2', name)
+    assert.ok(fs.existsSync(bundledPath), 'missing bundled template: ' + name)
+    assert.ok(source.equals(fs.readFileSync(bundledPath)), 'bundled template drifted: ' + name)
   }
 }
 

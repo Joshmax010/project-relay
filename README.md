@@ -106,7 +106,7 @@ python3 scripts/relay.py import-zip --zip <文件.zip> --confirm
 
 不带 `--confirm` 只干跑预览、零写入。导入先校验、再脱敏复扫、后落盘，任何一步失败整体拒绝且零写入。已有档案就按合并规则合，缺口记进合并日志。zip 里是整个 `.project-relay/` 树。
 
-导出质量闸门：`export-zip` 会检查采集语义是否填完、基线 commit 是否可解析、待办字段是否被截断、目标收据是否仍匹配，结果写进 `manifest.quality_gaps` 并列在命令行。目前只有「最新采集条目语义未填」为阻断级（block），其余三项（含基线 commit、历史条目、待办字段、目标收据）均为警告级（warn）；要硬门槛就加 `--strict`，遇阻断级缺口直接失败、不产出包。
+导出质量闸门：`export-zip` 会检查采集语义是否填完、基线 commit 是否可解析、待办字段是否被截断、目标收据是否仍匹配，结果写进 `manifest.quality_gaps` 并列在命令行。其中两类为阻断级（block）：「最新采集条目语义未填」和「目标被改动导致与最新确认收据不一致（且无有效暂定状态）」；其余（基线 commit 不可解析、历史条目语义未填、待办字段截断、无收据的未确认目标）均为警告级（warn）。要硬门槛就加 `--strict`，遇阻断级缺口直接失败、不产出包。
 
 接手方验：`relay resume` 默认只读会话卡；需要看旧五段交接简报时用 `relay resume --full`。确认能看到对方的记录再接着做，接完给评级（顺畅 / 有缺口 / 失败）并写明缺口。
 
@@ -155,7 +155,14 @@ python3 scripts/relay.py import-zip --zip <文件.zip> --confirm
 
 ```bash
 python3 -m unittest discover -s tests
+python3 scripts/sync_mirrors.py --check
 ```
+
+本仓库内嵌了一份自包含 DSH 钩子插件（`dsh-plugin/project-relay-hooks/`）和一份技能目录镜像（`skills/project-relay/SKILL.md`），它们与根目录的 `SKILL.md`、`scripts/relay*.py`、`scripts/install.sh`、`references/*.md`、`assets/template-v2/*.md` 保持逐字节一致。改动这些源文件后：
+
+- 运行 `python3 scripts/sync_mirrors.py` 自动同步所有镜像（不带 `--check` 即写入同步）。
+- `python3 scripts/sync_mirrors.py --check`（或运行 `tests/test_mirrors.py` / `node tests/test_dsh_plugin.mjs`）只检查不写入，发现镜像漂移直接报错。
+- `scripts/sync_mirrors.py` 只供仓库维护者使用，不会通过 `recipe install` 安装到用户技能目录。
 
 欢迎 Issue / PR。提交案例前移除私人聊天、密码和令牌。
 

@@ -157,6 +157,39 @@ def anchor(root):
             'branch': branch.stdout.decode().strip() if branch.returncode == 0 else None}
 
 
+_HERE = Path(__file__).resolve().parent
+
+
+def load_sibling(name):
+    """Load a sibling module next to relay.py, reusing sys.modules if present.
+
+    S8: one canonical process-wide copy per module name so RelayError identity,
+    module-level state, and caller patches (mock.patch / sys.modules) never
+    diverge across CLI branches and helpers. Registers in sys.modules BEFORE
+    exec_module so circular imports resolve, and cleans up on failure.
+    """
+    require(isinstance(name, str) and name.startswith('relay_')
+            and name.replace('_', '').isalnum(),
+            '非法的兄弟模块名：' + repr(name))
+    existing = sys.modules.get(name)
+    if existing is not None:
+        return existing
+    path = _HERE / (name + '.py')
+    require(path.is_file(), '缺少模块文件：' + str(path))
+    spec = importlib.util.spec_from_file_location(name, path)
+    require(spec is not None and spec.loader is not None,
+            '无法为模块创建加载器：' + str(path))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        if sys.modules.get(name) is mod:
+            del sys.modules[name]
+        raise
+    return mod
+
+
 
 # ---------------------------------------------------------------- store
 VERSION = '0.3.0'
@@ -1664,10 +1697,7 @@ def main(argv=None):
             # sibling modules share one process-wide relay copy -- but
             # export/import must never leak a traceback either way.
             try:
-                _sspec = importlib.util.spec_from_file_location(
-                    'relay_sync', Path(__file__).resolve().parent / 'relay_sync.py')
-                sync = importlib.util.module_from_spec(_sspec)
-                _sspec.loader.exec_module(sync)
+                sync = load_sibling('relay_sync')
                 if a.command == 'export-zip':
                     result = sync.export_zip(a.root, a.zip, strict=a.strict)
                     print('导出完成：%s' % result['zip'])
@@ -1781,10 +1811,7 @@ def main(argv=None):
                     print('%s %s%s' % (row.get('at', ''), row.get('event', ''),
                                        ('：' + str(detail)) if detail is not None else ''))
         elif a.command == 'work':
-            _wspec = importlib.util.spec_from_file_location(
-                'relay_work', Path(__file__).resolve().parent / 'relay_work.py')
-            work = importlib.util.module_from_spec(_wspec)
-            _wspec.loader.exec_module(work)
+            work = load_sibling('relay_work')
             if a.work_command == 'enter':
                 info = work.enter(a.root, workspace=a.workspace, agent=a.agent,
                                   branch=a.branch, base=a.base,
@@ -1802,10 +1829,7 @@ def main(argv=None):
         elif a.command in ('capture', 'card', 'queue', 'enforce', 'hook', 'recipe', 'precompress',
                            'fingerprint', 'scales', 'summarize', 'recover',
                            'inject', 'resume', 'doctor', 'panel-data'):
-            _fspec = importlib.util.spec_from_file_location(
-                'relay_flow', Path(__file__).resolve().parent / 'relay_flow.py')
-            flow = importlib.util.module_from_spec(_fspec)
-            _fspec.loader.exec_module(flow)
+            flow = load_sibling('relay_flow')
             root = a.root
             if a.command == 'panel-data':
                 print(json.dumps(flow.panel_data(root), ensure_ascii=False, indent=2))
