@@ -88,6 +88,10 @@ goal/log/raw/state（last-summary + summaries）、receipts、目标机件暂存
 - 外层 state.md 与 index.md：永不采纳（记 note；state.md 由本机 resume
   现算，index.md 由落盘重算）。
 - 各家 state/：last-summary 取 seq 高的一方、summaries/ 按文件名并集。
+- `status.json`（正在做什么）：随 zip 共享，但导入时永不覆盖本机 `status.json`。
+  对方状态写入本机私有的 `state/status-imported.json`（不进 zip、不进 checksum 清单），
+  在 `resume`「正在做什么」和 `status show` 里以「来自旧设备 <设备名> @ <时间>」单独列出；
+  对方同一条状态重复导入不重复写盘。包内 `status.json` 格式非法时忽略并记 note。
 - tx/ 与 backups/：不进包故不合（本机恢复/保险，影子校验里 tx 门只看本机日志）。
 - 未知文件：记 note「忽略未纳入合并的文件」；格式损坏与 id-hash 不符：
   进 discarded 并被 quarantined。

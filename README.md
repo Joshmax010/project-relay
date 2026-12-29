@@ -6,7 +6,7 @@
 
 Project Relay 是一个 Agent Skill（见 [SKILL.md](SKILL.md)），配一套命令行工具（`scripts/relay.py`，只用 Python 标准库）。它记录项目做到哪了、为什么这么写、下一步该干什么，并给多个 Agent 提供互不干扰的 Git 分支和工作树。单 Agent 是正常模式，多 Agent 不是门槛；每个 Agent 只写自己的活动分区，不拥有整份项目记忆。
 
-本版只适配 **DeepSeek Harness**。旧版其他 Agent 的代码只保留为读取旧档案的兼容层，产品面不再创建、不再安装。
+本版只适配 **DeepSeek Harness**。旧版其他 Agent 的安装/打包函数已删除；旧档案里已有的其他 Agent 目录仅在界面上只读展示，不再新建、不再写入。
 
 ## 一句话：它怎么工作
 

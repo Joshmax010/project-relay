@@ -14,12 +14,10 @@ Write discipline: every store write goes through relay.atomic(). Direct
 open() writes of store files are defects.
 """
 import difflib
-import hashlib
 import importlib.util
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -27,7 +25,6 @@ import sysconfig
 import tempfile
 import time
 import uuid
-import zipfile
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
@@ -421,22 +418,35 @@ def partition_section(toplevel):
 
 
 def render_status_section(store_dir, agents):
-    """The agent-maintained 「正在做什么」 block: read from each agent's
-    status.json (relay status set). Empty when nobody has registered one."""
+    """The agent-maintained 「正在做什么」 block: local status.json first,
+    then any peer status kept from import (labelled 来自旧设备 … @ 时间,
+    never overwriting the local record)."""
     rows = []
+
+    def fmt(rec):
+        text = rec['doing']
+        if rec.get('next'):
+            text += '（下一动作：%s）' % rec['next']
+        if rec.get('blocked'):
+            text += '（阻塞：%s）' % rec['blocked']
+        return text
+
     for a in agents:
         try:
             rec = relay.read_status(store_dir, a)
         except Exception:
             rec = None
-        if not rec or not rec.get('doing'):
-            continue
-        line = '- %s：%s' % (a, rec['doing'])
-        if rec.get('next'):
-            line += '（下一动作：%s）' % rec['next']
-        if rec.get('blocked'):
-            line += '（阻塞：%s）' % rec['blocked']
-        rows.append(line)
+        if rec and rec.get('doing'):
+            rows.append('- %s：%s' % (a, fmt(rec)))
+        try:
+            imp = relay.read_imported_status(store_dir, a)
+        except Exception:
+            imp = None
+        if imp and imp.get('doing'):
+            device = imp.get('source_device') or '未知设备'
+            when = imp.get('updated_at') or imp.get('imported_at') or '未知时间'
+            rows.append('- %s（来自旧设备 %s @ %s）：%s'
+                        % (a, device, when, fmt(imp)))
     if not rows:
         return ''
     return '正在做什么\n' + '\n'.join(rows)
@@ -1781,83 +1791,6 @@ def measure_change(toplevel, agent):
 
 
 # ---------------------------------------------------------------- recipes + enforcement (1.8)
-def _relay_cmd(toplevel, *args):
-    """Hook command string: the real relay.py entry point.
-
-    Codex PR #5 batch 1, A4: every word is shell-quoted (shlex.quote) --
-    the old '%s %s --root %s %s' interpolation split on spaces and let
-    backticks / $() in a project path execute. This builder is kept for
-    plain (non-hook) commands; the Claude hooks installed below go
-    through _hook_command, which adds the cwd gate (A1) on top of it."""
-    script = str(_HERE / 'relay.py')
-    parts = [shlex.quote(sys.executable), shlex.quote(script),
-             '--root', shlex.quote(str(toplevel))]
-    parts += [shlex.quote(a) for a in args]
-    return ' '.join(parts)
-
-
-def _managed_path_content(marker, version, body):
-    h = digest(body.encode('utf-8'))
-    return ('<!-- relay:begin %s v%s hash:%s -->\n%s\n<!-- relay:end %s -->\n'
-            % (marker, version, h, body, marker))
-
-
-def managed_insert(path, marker, version, body):
-    """Insert or repair a managed section. Returns (changed, note).
-    Idempotent: identical hash is a no-op; foreign edits to the section are
-    repaired and reported, never whole-file overwritten (plan 1.8)."""
-    content = _managed_path_content(marker, version, body)
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic(path, content.encode('utf-8'))
-        return True, '新增受管小节 ' + marker
-    text = path.read_text(encoding='utf-8')
-    begin = '<!-- relay:begin %s ' % marker
-    end = '<!-- relay:end %s -->' % marker
-    start = text.find(begin)
-    if start == -1:
-        atomic(path, (text.rstrip('\n') + '\n\n' + content).encode('utf-8'))
-        return True, '追加受管小节 ' + marker
-    stop = text.find(end, start)
-    require(stop != -1, '受管小节 %s 缺少结束标记，拒绝改写：%s' % (marker, path))
-    stop += len(end)
-    existing = text[start:stop]
-    if existing.strip() == content.strip():
-        return False, '受管小节 %s 已是最新，零变更' % marker
-    atomic(path, (text[:start] + content + text[stop:]).encode('utf-8'))
-    return True, '受管小节 %s 已修复为配方版本（曾被外部改动）' % marker
-
-
-def managed_remove(path, marker):
-    """Remove a managed section. Refuses when the section was edited by a
-    foreign hand (hash mismatch is detected by content drift: the section no
-    longer matches any version we installed). Returns (changed, note)."""
-    if not path.exists():
-        return False, '文件不存在，无需卸载：' + str(path)
-    text = path.read_text(encoding='utf-8')
-    begin = '<!-- relay:begin %s ' % marker
-    end = '<!-- relay:end %s -->' % marker
-    start = text.find(begin)
-    if start == -1:
-        return False, '未找到受管小节 ' + marker
-    stop = text.find(end, start)
-    require(stop != -1, '受管小节 %s 缺少结束标记，拒绝卸载：%s' % (marker, path))
-    stop += len(end)
-    section = text[start:stop]
-    head = section.splitlines()[0] if section.splitlines() else ''
-    m = re.search(r'hash:([0-9a-f]{64})', head)
-    body = section[len(head) + 1:-(len(end) + 1)].strip('\n')
-    if m and digest(body.encode('utf-8')) != m.group(1):
-        raise RelayError('受管小节 %s 已被外部改动，拒绝卸载（先人工核对）：%s' % (marker, path))
-    new_text = (text[:start] + text[stop:]).strip('\n')
-    atomic(path, (new_text + '\n').encode('utf-8') if new_text else b'')
-    return True, '已移除受管小节 ' + marker
-
-
-def _sha256_hex(data):
-    return hashlib.sha256(data).hexdigest()
-
-
 def _recipe_state_path(store_dir, tool):
     """Install record for one tool: agents/<tool>/recipe.json.
 
@@ -1876,94 +1809,6 @@ def _save_recipe_state(store_dir, tool, state):
 def _load_recipe_state(store_dir, tool):
     path = _recipe_state_path(store_dir, tool)
     return read_json(path) if path.exists() else None
-
-
-def install_claude(toplevel, home_dir=None):
-    """Claude Code recipe, strong tier (plan 1.8): SessionStart + Stop hooks
-    in the user-level settings.json, plus a managed section in the user-level
-    CLAUDE.md. Writes nothing inside the project repo."""
-    store_dir = relay.resolve_store_dir(toplevel)
-    toplevel = relay.git_toplevel(toplevel)
-    home = Path(home_dir).expanduser() if home_dir else Path.home()
-    settings_path = home / '.claude' / 'settings.json'
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    settings = read_json(settings_path) if settings_path.exists() else {}
-    require(isinstance(settings, dict), 'Claude settings.json 不是 JSON 对象：' + str(settings_path))
-    hooks = settings.setdefault('hooks', {})
-    # Codex PR #5 batch 1, A1: the old commands ran relay.py directly, so
-    # a user-level hook fired in ANY project's session and captured into
-    # (or blocked) this project. The new commands go through _hook_command,
-    # which checks the session cwd for a relay archive first (see
-    # hook_cwd_allowed) and does nothing when the cwd belongs to another
-    # project. A4: the wrapper command is fully shell-quoted.
-    start_cmd = _hook_command(toplevel, 'resume')
-    # Batch 3, C2: a single Stop handler (capture-then-enforce in one
-    # process); the old two-handler registration raced.
-    stop_cmds = [_hook_command(toplevel, 'stop')]
-    changed = False
-    for event, cmds in (('SessionStart', [start_cmd]), ('Stop', stop_cmds)):
-        entries = hooks.setdefault(event, [])
-        if event == 'Stop':
-            # Upgrade path: drop pre-C2 separate capture/enforce Stop
-            # entries (they contain hook_capture/hook_enforce but are
-            # not the combined command) so a reinstall does not leave
-            # the racing pair alongside the sequenced handler.
-            kept = [h for h in entries
-                    if not isinstance(h, dict)
-                    or not any(marker in (h.get('hooks') or [{}])[0].get('command', '')
-                               and stop_cmds[0] not in (h.get('hooks') or [{}])[0].get('command', '')
-                               for marker in ('hook_capture', 'hook_enforce'))]
-            if len(kept) != len(entries):
-                hooks[event] = kept
-                entries = kept
-                changed = True
-        for cmd in cmds:
-            if not any(cmd in (h.get('hooks') or [{}])[0].get('command', '')
-                       for h in entries if isinstance(h, dict)):
-                entries.append({'hooks': [{'type': 'command', 'command': cmd}]})
-                changed = True
-    if changed:
-        save(settings_path, settings)
-    claude_md = home / '.claude' / 'CLAUDE.md'
-    body = ('project-relay 接手规程（受管小节，勿手改）：\n'
-            '- 会话开始先跑 relay resume 读会话卡；会话结束先跑 relay card 留短卡，再跑 relay capture 采集。\n'
-            '- 语义占位段未填不得声称已收尾；Stop 钩子会拦截补填。')
-    sec_changed, sec_note = managed_insert(claude_md, 'relay', '1', body)
-    _save_recipe_state(store_dir, 'claude-code',
-                       {'tool': 'claude-code', 'tier': 'strong',
-                        'settings': str(settings_path), 'claude_md': str(claude_md),
-                        'commands': [start_cmd] + stop_cmds, 'installed_at': utc()})
-    return {'changed': changed or sec_changed,
-            'notes': ['Claude settings.json hooks 已登记' if changed else 'Claude hooks 已是最新',
-                      sec_note]}
-
-
-def uninstall_claude(toplevel, home_dir=None):
-    store_dir = relay.resolve_store_dir(toplevel)
-    state = _load_recipe_state(store_dir, 'claude-code')
-    require(state is not None, '未找到 Claude Code 配方安装记录')
-    # Verify the managed section FIRST so a refusal leaves settings untouched.
-    claude_md = Path(state['claude_md'])
-    _changed, note = managed_remove(claude_md, 'relay')
-    notes = [note]
-    settings_path = Path(state['settings'])
-    if settings_path.exists():
-        settings = read_json(settings_path)
-        hooks = settings.get('hooks', {})
-        changed = False
-        for event in ('SessionStart', 'Stop'):
-            entries = hooks.get(event, [])
-            kept = [h for h in entries
-                    if not any(c in (h.get('hooks') or [{}])[0].get('command', '')
-                               for c in state['commands'])]
-            if len(kept) != len(entries):
-                hooks[event] = kept
-                changed = True
-        if changed:
-            save(settings_path, settings)
-            notes.append('Claude hooks 条目已移除')
-    _recipe_state_path(store_dir, 'claude-code').unlink(missing_ok=True)
-    return {'notes': notes}
 
 
 # ---------------------------------------------------------------- hook cwd gate (1.8, batch 1 A1)
@@ -1997,25 +1842,6 @@ def _hook_active_toplevel(cwd):
     if not (toplevel / relay.STORE_DIRNAME).is_dir():
         return None
     return toplevel
-
-
-def _hook_command(toplevel, kind):
-    """Per-project hook command: runs relay.py only inside this project.
-
-    The wrapper checks the session cwd for a .project-relay/ directory
-    before doing anything, so a user-level hook firing in another project
-    does nothing. The command itself is fully shell-quoted.
-    """
-    root_lit = shlex.quote(str(toplevel))
-    root_flag = ' --root ' + root_lit
-    python = sys.executable or 'python3'
-    script = Path(__file__).resolve().parent / 'relay.py'
-    script_lit = shlex.quote(str(script))
-    if kind == 'stop':
-        stop_cmd = (python + ' ' + script_lit + root_flag + ' hook stop')
-        return ('(' + python + ' ' + script_lit + root_flag + ' hook capture'
-                + ' && ' + stop_cmd + ') || ' + stop_cmd)
-    return python + ' ' + script_lit + root_flag + ' hook ' + kind
 
 
 def hook_capture(cwd, agent='deepseek-harness', session=None):
@@ -2235,40 +2061,6 @@ def _copy_skill_payload(skill_dir):
             atomic(target, source.read_bytes())
 
 
-def install_workbuddy(toplevel):
-    """Install into WorkBuddy (project-level .workbuddy/skills/project-relay).
-
-    Flavor is gone: the skill directory is always .workbuddy/skills/.
-    """
-    toplevel = relay.git_toplevel(toplevel)
-    store_dir = relay.resolve_store_dir(toplevel)
-    skill_dir = toplevel / '.workbuddy' / 'skills' / 'project-relay'
-    dest = skill_dir / 'SKILL.md'
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    # WorkBuddy reads the same skill text as every other tool.
-    atomic(dest, _inject_agent_created(RELAY_SKILL_TEXT).encode('utf-8'))
-    _save_recipe_state(store_dir, 'workbuddy',
-                       {'tool': 'workbuddy', 'installed_at': utc(),
-                        'source': 'installed'})
-    return {'tool': 'workbuddy', 'installed_at': utc(), 'source': 'installed',
-            'skill_dir': str(dest), 'skill_path': str(dest), 'installed': True,
-            'note': '已装到 WorkBuddy（.workbuddy/skills/project-relay）',
-            'message': '已装到 WorkBuddy（.workbuddy/skills/project-relay）'}
-
-
-def uninstall_workbuddy(toplevel):
-    """Remove the WorkBuddy skill directory and its install record."""
-    toplevel = relay.git_toplevel(toplevel)
-    store_dir = relay.resolve_store_dir(toplevel)
-    state = _load_recipe_state(store_dir, 'workbuddy')
-    require(state is not None, '未找到 WorkBuddy 配方安装记录')
-    skill_dir = toplevel / '.workbuddy' / 'skills' / 'project-relay'
-    if skill_dir.is_dir():
-        shutil.rmtree(skill_dir)
-    _recipe_state_path(store_dir, 'workbuddy').unlink(missing_ok=True)
-    return {'removed': str(skill_dir), 'message': '已从 WorkBuddy 卸载'}
-
-
 def install_deepseek_harness(toplevel, target_root=None, home_dir=None):
     """Install the DeepSeek Harness (DSH) recipe where DSH actually scans.
 
@@ -2359,71 +2151,6 @@ def _inject_agent_created(skill_md):
         if line.rstrip('\n') == '---':
             break
     raise RelayError('SKILL.md frontmatter 里没有 name 行：无法注入 agent_created')
-
-
-def package_workbuddy(toplevel, out=None):
-    """Build the WorkBuddy upload package (batch 13).
-
-    Zip layout: one top-level folder `project-relay/` holding SKILL.md
-    (root copy + `agent_created: true`), the whole scripts/ directory
-    (the relay.py runtime closure, minus __pycache__), and
-    references/v2-*.md (the deep specs SKILL.md points at). Entries are
-    sorted and timestamps are fixed, so re-packaging is byte-identical.
-    Default output is <repo root>/project-relay-workbuddy.zip. No store
-    registration is needed: packaging only reads repo files.
-    """
-    toplevel = relay.git_toplevel(toplevel)
-    root_skill = toplevel / 'SKILL.md'
-    require(root_skill.is_file(), '仓库根目录没有 SKILL.md：' + str(root_skill))
-    skill_text = _inject_agent_created(root_skill.read_text(encoding='utf-8'))
-    entries = {'project-relay/SKILL.md': skill_text.encode('utf-8')}
-    scripts_dir = toplevel / 'scripts'
-    for path in sorted(scripts_dir.rglob('*')):
-        if not path.is_file():
-            continue
-        rel = path.relative_to(scripts_dir)
-        if '__pycache__' in rel.parts or path.suffix in ('.pyc', '.pyo'):
-            continue
-        entries['project-relay/scripts/' + rel.as_posix()] = path.read_bytes()
-    refs_dir = toplevel / 'references'
-    for path in sorted(refs_dir.glob('v2-*.md')):
-        entries['project-relay/references/' + path.name] = path.read_bytes()
-    require(entries.get('project-relay/scripts/relay.py') is not None,
-            'scripts/relay.py 缺失，包跑不起来')
-    out_path = Path(out).expanduser() if out else toplevel / 'project-relay-workbuddy.zip'
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED) as zf:
-        for name in sorted(entries):
-            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, entries[name])
-    return {'zip_path': str(out_path), 'files': sorted(entries)}
-
-
-def install_codex(toplevel):
-    """Codex self-discipline recipe (plan 1.8): a managed section in the
-    project's AGENTS.md. No hooks are installed on this route."""
-    store_dir = relay.resolve_store_dir(toplevel)
-    toplevel = relay.git_toplevel(toplevel)
-    body = ('project-relay 接手规程（受管小节，勿手改）：\n'
-            '- 会话开始先跑 relay resume 读会话卡；会话结束先跑 relay card 留短卡，再跑 relay capture 采集。\n'
-            '- 语义占位段未填不得声称已收尾。\n'
-            '- 本路线无 hooks，采集可靠性为三家最低档；积压由接手兜底汇总补齐。')
-    changed, note = managed_insert(toplevel / 'AGENTS.md', 'relay', '1', body)
-    _save_recipe_state(store_dir, 'codex',
-                       {'tool': 'codex', 'tier': 'self', 'agents_md': str(toplevel / 'AGENTS.md'),
-                        'hooks': [], 'installed_at': utc()})
-    return {'changed': changed, 'note': note}
-
-
-def uninstall_codex(toplevel):
-    store_dir = relay.resolve_store_dir(toplevel)
-    state = _load_recipe_state(store_dir, 'codex')
-    require(state is not None, '未找到 Codex 配方安装记录')
-    changed, note = managed_remove(Path(state['agents_md']), 'relay')
-    _recipe_state_path(store_dir, 'codex').unlink(missing_ok=True)
-    return {'changed': changed, 'note': note}
 
 
 def _enforce_inner(toplevel, agent, store_dir, adir, session=None):

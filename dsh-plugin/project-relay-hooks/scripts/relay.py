@@ -200,8 +200,7 @@ PROJECT_FILE = 'project.json'
 REGISTRY_DIRNAME = '.project-relay'
 REGISTRY_FILE = 'registry.json'
 # 现役 Agent：DeepSeek Harness（DSH，目录名 deepseek-harness）。
-# AGENTS 保留历史名字用于读取旧档案；ACTIVE_AGENTS 决定 init 建哪些目录。
-AGENTS = ('codex', 'claude-code', 'workbuddy', 'deepseek-harness')
+# 旧档案里已有的其他 Agent 目录仅作只读展示，不新建、不安装。
 ACTIVE_AGENTS = ('deepseek-harness',)
 # 外层文件：总目标、总记忆（精简）、指路表。
 OUTER_FILES = ('goal.md', 'state.md', 'backlog.md', 'decisions.md',
@@ -236,7 +235,7 @@ LOCAL_ONLY_OUTER = frozenset({
 LOCAL_ONLY_AGENT_STATE = frozenset({
     'cursor.json', 'baseline.json', 'numbers.json', 'digest.json',
     'enforce.json', 'forks.json', 'backlog-notice.json',
-    'fingerprint-cache.json',
+    'fingerprint-cache.json', 'status-imported.json',
 })
 LOCAL_ONLY_AGENT_FILES = frozenset({'recipe.json'})
 LOCAL_ONLY_AGENT_DIRS = frozenset({'tx', 'backups', 'stats'})
@@ -842,6 +841,7 @@ def write_outlook(store_dir, text):
 # An agent-maintained, relay-owned one-liner. Written through relay status set
 # so the integrity manifest is refreshed in the same call; never hand-edited.
 STATUS_FILE = 'status.json'
+IMPORTED_STATUS_FILE = 'status-imported.json'
 
 
 def _status_path(store_dir, agent):
@@ -851,6 +851,21 @@ def _status_path(store_dir, agent):
 def read_status(store_dir, agent):
     """Return the agent's latest status record, or None when never set."""
     p = _status_path(store_dir, agent)
+    if not p.exists():
+        return None
+    try:
+        data = read_json(p)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def read_imported_status(store_dir, agent):
+    """Peer status kept from the last import (never overwrites status.json).
+
+    Machine-local: excluded from ZIP payload and checksum manifest.
+    """
+    p = agent_dir(store_dir, agent) / 'state' / IMPORTED_STATUS_FILE
     if not p.exists():
         return None
     try:
@@ -1784,16 +1799,23 @@ def main(argv=None):
                     print('（无 Agent）')
                 for agent in agents:
                     rec = read_status(store_dir, agent)
-                    if not rec:
+                    imp = read_imported_status(store_dir, agent)
+                    if not rec and not (imp and imp.get('doing')):
                         print('%s：未登记' % agent)
                         continue
-                    print('%s：%s' % (agent, rec.get('doing', '')))
-                    if rec.get('next'):
-                        print('  下一动作：%s' % rec['next'])
-                    if rec.get('blocked'):
-                        print('  阻塞：%s' % rec['blocked'])
-                    if rec.get('updated_at'):
-                        print('  更新时间：%s' % rec['updated_at'])
+                    if rec:
+                        print('%s：%s' % (agent, rec.get('doing', '')))
+                        if rec.get('next'):
+                            print('  下一动作：%s' % rec['next'])
+                        if rec.get('blocked'):
+                            print('  阻塞：%s' % rec['blocked'])
+                        if rec.get('updated_at'):
+                            print('  更新时间：%s' % rec['updated_at'])
+                    if imp and imp.get('doing'):
+                        print('  来自旧设备 %s @ %s：%s' % (
+                            imp.get('source_device') or '未知设备',
+                            imp.get('updated_at') or imp.get('imported_at') or '未知时间',
+                            imp['doing']))
         elif a.command == 'log':
             store_dir = resolve_store_dir(a.root)
             if a.append is not None:

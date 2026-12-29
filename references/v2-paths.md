@@ -1,7 +1,8 @@
 # 路径表 v3（DeepSeek Harness 专用）
 
 > 本版只记 DeepSeek Harness 的安装落点、技能扫描根与工作区规则。
-> 旧版其他 Agent 的配方代码保留为只读兼容层，不在产品面暴露。
+> 旧版其他 Agent 的安装函数（Codex / Claude Code / WorkBuddy）与打包函数已删除（S5 路线 A）；
+> 旧档案里已有的其他 Agent 目录仅在列表与状态里只读展示。
 > **证据等级**：官方路径、实测、未验证必须分开记。
 
 ## 证据等级

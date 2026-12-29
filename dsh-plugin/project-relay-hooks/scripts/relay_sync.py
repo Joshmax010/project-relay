@@ -1730,6 +1730,8 @@ def _is_handled(rel):
         if sub == 'state/last-summary.json' \
                 or sub.startswith('state/summaries/'):
             return True
+        if sub == 'state/' + relay.STATUS_FILE:
+            return True
         if _is_session_card_rel(rel):
             return True
         return False
@@ -1776,6 +1778,9 @@ def merge_project(local_dir, incoming_files, source_info, fresh_store=False):
     - changes.md: union by ## 汇总 N. log.jsonl: union by line.
     - per-agent state/last-summary.json: higher seq wins;
       state/summaries/*.json: content-hash union, renumber on collision.
+    - per-agent state/status.json: ships in the zip, but local status.json
+      is NEVER overwritten; the peer status is recorded in machine-local
+      state/status-imported.json (labelled 来自旧设备 <device> @ <time>).
     - receipts/: filename union, rename on collision.
     - outer state/goal-tentative + goal-draft: adopted only when
       consistent / absent (same rule as v2).
@@ -2130,6 +2135,47 @@ def merge_project(local_dir, incoming_files, source_info, fresh_store=False):
                 if inc_seq > loc_seq:
                     merged[adir + '/state/last-summary.json'] = \
                         incoming_files[adir + '/state/last-summary.json']
+        st_rel = adir + '/state/' + relay.STATUS_FILE
+        if st_rel in incoming_files:
+            try:
+                inc_st = json.loads(incoming_files[st_rel].decode('utf-8'))
+            except (ValueError, UnicodeDecodeError):
+                inc_st = None
+            if isinstance(inc_st, dict) and isinstance(inc_st.get('doing'), str) \
+                    and inc_st['doing'].strip():
+                device = source_info.get('device') or '未知设备'
+                when = inc_st.get('updated_at') or '未知时间'
+                imp_rel = adir + '/state/' + relay.IMPORTED_STATUS_FILE
+                imp_path = local_dir / imp_rel
+                try:
+                    prev_imp = read_json(imp_path) if imp_path.exists() else None
+                except ValueError:
+                    prev_imp = None
+                same_peer = (
+                    isinstance(prev_imp, dict)
+                    and prev_imp.get('source_device') == device
+                    and prev_imp.get('doing') == inc_st.get('doing')
+                    and prev_imp.get('next') == inc_st.get('next')
+                    and prev_imp.get('blocked') == inc_st.get('blocked')
+                    and prev_imp.get('updated_at') == inc_st.get('updated_at'))
+                if not same_peer:
+                    imp_rec = dict(inc_st)
+                    imp_rec['source_device'] = device
+                    imp_rec['source_device_id'] = source_info.get('device_id')
+                    imp_rec['imported_at'] = utc()
+                    merged[imp_rel] = json.dumps(
+                        imp_rec, ensure_ascii=False, sort_keys=True,
+                        indent=2).encode('utf-8')
+                if relay.read_status(local_dir, agent):
+                    notes.append('%s 的本机当前状态（status.json）保留不覆盖，'
+                                 '对方状态标注为「来自旧设备 %s @ %s」'
+                                 % (agent, device, when))
+                else:
+                    notes.append('%s 本机未登记当前状态，对方状态单独标注为'
+                                 '「来自旧设备 %s @ %s」，不直接写入 status.json'
+                                 % (agent, device, when))
+            else:
+                notes.append('%s 包内 status.json 不是有效状态记录，忽略' % agent)
 
     # ---- outer shared files (decisions + backlog by ID block)
     if 'decisions.md' in incoming_files:

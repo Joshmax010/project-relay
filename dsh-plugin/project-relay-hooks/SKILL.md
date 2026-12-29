@@ -96,7 +96,7 @@ DSH 侧 Stop 钩子调用 `relay hook stop --agent deepseek-harness --session <�
 
 ## 正在做什么
 
-用 `relay status set --agent <名> --doing "一句当前状态"` 登记你现在正在做的事（可加 `--next "下一动作"`、`--blocked "阻塞点"`）。这条会显示在 `resume` 的首屏「正在做什么」里，是接手的人最先看到的东西。**不要手改 `state.md` 或 `backlog.md`**——那会让校验清单不符；要改状态就用 `relay status set`，`relay status show` 查看。
+用 `relay status set --agent <名> --doing "一句当前状态"` 登记你现在正在做的事（可加 `--next "下一动作"`、`--blocked "阻塞点"`）。这条会显示在 `resume` 的首屏「正在做什么」里，是接手的人最先看到的东西。**不要手改 `state.md` 或 `backlog.md`**——那会让校验清单不符；要改状态就用 `relay status set`，`relay status show` 查看。`status.json` 会随 zip 共享，但导入时永不覆盖本机 `status.json`：对方状态单独存在本机私有的 `state/status-imported.json` 里，在 resume 和 `status show` 中标注「来自旧设备 <设备名> @ <时间>」。
 
 ## 跨设备接力
 

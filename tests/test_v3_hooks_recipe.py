@@ -1,38 +1,17 @@
-"""v3 hooks + recipe tests (batch 18).
+"""v3 hooks + DSH-only recipe tests.
 
 Hooks gate on the cwd: they should only act inside a project whose git
-toplevel contains .project-relay/. Recipes install the relay skill
-into each tool (Codex: managed AGENTS.md section, Claude Code:
-user-level settings.json hooks + CLAUDE.md section, WorkBuddy:
-project-level skill directory), plus the WorkBuddy upload zip.
-
-Fixed in this batch (2026-11-13, branch slim-v3): two bugs the
-tests below used to assert as actual behaviour --
-- B1: relay_flow._hook_active_toplevel read relay.ARCHIVE_DIR_NAME,
-  which does not exist (the constant is STORE_DIRNAME), so the hook
-  gate raised AttributeError inside any git repo and hook_cwd_allowed
-  was always False. The gate now reads STORE_DIRNAME and the hook
-  entry points are tested through the hooks themselves.
-- B2: flow.install_workbuddy passed a str to relay.atomic, which
-  writes bytes only, so every install raised TypeError and wrote
-  nothing. The call now encodes to UTF-8 and the install is tested
-  end to end. The skipped branch of hook_stop also carries an
-  'instruction' key now, matching the live branch.
+toplevel contains .project-relay/. Recipes only install the DeepSeek
+Harness skill; legacy Codex / Claude Code / WorkBuddy install and
+packaging functions were removed (S5 route A).
 """
-import json
-import shutil
 import sys
 import tempfile
-import zipfile
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from v3_helpers import V3Base, relay, flow
-
-FlowRelayError = flow.RelayError
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestHookGateConstant(V3Base):
@@ -201,147 +180,14 @@ class TestHookResume(V3Base):
         self.assertEqual([], result['sections'])
 
 
-class TestInstallCodex(V3Base):
-    def test_install_writes_managed_section_and_recipe(self):
-        root = self.init()
-        result = flow.install_codex(root)
-        self.assertTrue(result['changed'])
-        agents_md = (root / 'AGENTS.md').read_text(encoding='utf-8')
-        self.assertIn('<!-- relay:begin relay', agents_md)
-        self.assertIn('project-relay 接手规程', agents_md)
-        recipe = json.loads(
-            (self.adir(root, 'codex') / 'recipe.json').read_text(encoding='utf-8'))
-        self.assertEqual('codex', recipe['tool'])
-
-    def test_reinstall_idempotent(self):
-        root = self.init()
-        flow.install_codex(root)
-        result = flow.install_codex(root)
-        self.assertFalse(result['changed'])
-        agents_md = (root / 'AGENTS.md').read_text(encoding='utf-8')
-        self.assertEqual(1, agents_md.count('<!-- relay:begin relay'))
-
-    def test_uninstall_removes_section_and_recipe(self):
-        root = self.init()
-        flow.install_codex(root)
-        flow.uninstall_codex(root)
-        self.assertFalse((self.adir(root, 'codex') / 'recipe.json').exists())
-        self.assertNotIn('<!-- relay:begin relay',
-                         (root / 'AGENTS.md').read_text(encoding='utf-8'))
-
-    def test_uninstall_without_install_raises(self):
-        root = self.init()
-        with self.assertRaises(FlowRelayError):
-            flow.uninstall_codex(root)
-
-
-class TestInstallClaude(V3Base):
-    def _settings(self):
-        return json.loads(
-            (self.home / '.claude' / 'settings.json').read_text(encoding='utf-8'))
-
-    def test_install_registers_hooks_and_recipe(self):
-        root = self.init()
-        result = flow.install_claude(root, home_dir=self.home)
-        self.assertTrue(result['changed'])
-        settings = self._settings()
-        start_cmds = [h['hooks'][0]['command']
-                      for h in settings['hooks']['SessionStart']]
-        self.assertTrue(any('hook resume' in c and str(root) in c
-                            for c in start_cmds))
-        stop_cmds = [h['hooks'][0]['command']
-                     for h in settings['hooks']['Stop']]
-        self.assertTrue(any('hook stop' in c and str(root) in c
-                            for c in stop_cmds))
-        claude_md = (self.home / '.claude' / 'CLAUDE.md').read_text(encoding='utf-8')
-        self.assertIn('<!-- relay:begin relay', claude_md)
-        recipe = json.loads(
-            (self.adir(root, 'claude-code') / 'recipe.json').read_text(encoding='utf-8'))
-        self.assertEqual('claude-code', recipe['tool'])
-        self.assertEqual('strong', recipe['tier'])
-
-    def test_reinstall_idempotent(self):
-        root = self.init()
-        flow.install_claude(root, home_dir=self.home)
-        result = flow.install_claude(root, home_dir=self.home)
-        self.assertFalse(result['changed'])
-        settings = self._settings()
-        self.assertEqual(1, len(settings['hooks']['SessionStart']))
-        self.assertEqual(1, len(settings['hooks']['Stop']))
-
-    def test_uninstall_removes_hooks_and_recipe(self):
-        root = self.init()
-        flow.install_claude(root, home_dir=self.home)
-        flow.uninstall_claude(root, home_dir=self.home)
-        self.assertFalse(
-            (self.adir(root, 'claude-code') / 'recipe.json').exists())
-        settings = self._settings()
-        blob = json.dumps(settings, ensure_ascii=False)
-        self.assertNotIn(str(root), blob)
-        self.assertNotIn('<!-- relay:begin relay',
-                         (self.home / '.claude' / 'CLAUDE.md').read_text(encoding='utf-8'))
-
-    def test_uninstall_without_install_raises(self):
-        root = self.init()
-        with self.assertRaises(FlowRelayError):
-            flow.uninstall_claude(root, home_dir=self.home)
-
-
-class TestInstallWorkbuddy(V3Base):
-    def test_install_writes_skill_and_recipe(self):
-        # B2 fixed: the skill text is encoded to bytes for atomic().
-        root = self.init()
-        result = flow.install_workbuddy(root)
-        self.assertTrue(result['installed'])
-        skill = root / '.workbuddy' / 'skills' / 'project-relay' / 'SKILL.md'
-        self.assertTrue(skill.is_file())
-        text = skill.read_text(encoding='utf-8')
-        self.assertTrue(text.startswith('---\nname: project-relay\nagent_created: true\n'))
-        self.assertIn('# Relay', text)
-        recipe = json.loads(
-            (self.adir(root, 'workbuddy') / 'recipe.json').read_text(encoding='utf-8'))
-        self.assertEqual('workbuddy', recipe['tool'])
-
-    def test_reinstall_succeeds_again(self):
-        root = self.init()
-        flow.install_workbuddy(root)
-        result = flow.install_workbuddy(root)
-        self.assertTrue(result['installed'])
-        skill = root / '.workbuddy' / 'skills' / 'project-relay' / 'SKILL.md'
-        self.assertTrue(skill.is_file())
-
-    def test_uninstall_without_install_raises(self):
-        root = self.init()
-        with self.assertRaises(FlowRelayError):
-            flow.uninstall_workbuddy(root)
-
-
-class TestPackageWorkbuddy(V3Base):
-    def _packable_repo(self):
-        root = self.make_repo('proj')
-        shutil.copytree(REPO_ROOT / 'scripts', root / 'scripts',
-                        ignore=shutil.ignore_patterns('__pycache__'))
-        shutil.copy(REPO_ROOT / 'SKILL.md', root / 'SKILL.md')
-        (root / 'references').mkdir()
-        return root
-
-    def test_package_layout_and_skill_frontmatter(self):
-        root = self._packable_repo()
-        out = Path(self.temp.name) / 'wb.zip'
-        result = flow.package_workbuddy(root, out=out)
-        self.assertEqual(str(out), result['zip_path'])
-        self.assertTrue(out.is_file())
-        with zipfile.ZipFile(out) as zf:
-            names = zf.namelist()
-        tops = {n.split('/')[0] for n in names}
-        self.assertEqual({'project-relay'}, tops)
-        self.assertIn('project-relay/SKILL.md', names)
-        self.assertIn('project-relay/scripts/relay.py', names)
-        with zipfile.ZipFile(out) as zf:
-            skill = zf.read('project-relay/SKILL.md').decode('utf-8')
-        self.assertIn('name: project-relay', skill)
-        self.assertIn('description:', skill)
-        self.assertIn('agent_created: true', skill)
+class TestLegacyRecipesRemoved(V3Base):
+    def test_legacy_install_and_packaging_functions_absent(self):
+        for name in ('install_codex', 'uninstall_codex',
+                     'install_claude', 'uninstall_claude',
+                     'install_workbuddy', 'uninstall_workbuddy',
+                     'package_workbuddy', 'install_recipe', 'managed_insert'):
+            self.assertFalse(hasattr(flow, name), name)
+        self.assertEqual(('deepseek-harness',), relay.ACTIVE_AGENTS)
 
 
 class TestSkillTextFallback(V3Base):

@@ -48,7 +48,8 @@
   并刷新 checksum 清单。
 - `relay init` 在项目根目录建档；`relay agents` 打印指路表（哪个 Agent 的
   记忆文件在哪）。「正在做什么」由 `relay status set --agent <名> --doing "…"` 写入
-  `agents/<agent>/state/status.json`（该文件不在 local-only 排除清单内，会进完整性清单），
+  `agents/<agent>/state/status.json`（该文件不在 local-only 排除清单内，会进完整性清单、随 zip 共享；
+  导入时本机 `status.json` 保留不覆盖，对方状态写进本机私有的 `state/status-imported.json`），
   供 `resume` 和 `panel-data` 展示，不要手改 `state.md`。
 - 项目仓目录只在 init / import-zip 时创建；日常命令查不到档案只报错并提示 init。
 
