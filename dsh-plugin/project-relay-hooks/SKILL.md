@@ -147,4 +147,14 @@ DSH 侧 Stop 钩子调用 `relay hook stop --agent deepseek-harness --session <�
 - `relay export-zip [--zip <文件.zip>]` / `relay import-zip --zip <文件.zip> --confirm`
 - `relay recipe install|uninstall --tool deepseek-harness`
 
-深规格见 `references/v2-foundation.md`、`references/v2-flow.md`、`references/v2-sync.md`。
+深规格都在 `references/` 下（按主题查阅）：
+
+- `v2-foundation.md`：档案布局、项目身份与定位缓存、目标确认与收据链、锁与原子写纪律。
+- `v2-flow.md`：流程命令、采集/汇总/卡片数据流、三刻度阈值与防抖、注入预算与跨 Agent 核对。
+- `v2-sync.md`：ZIP 导出导入流程、格式校验与质量闸门、合并规则与 `sync-resolve`。
+- `v2-boundaries.md`：子模块跳过、零档案接手、非 Git 拒绝 init、指纹缓存与排除配置。
+- `v2-paths.md`：DSH 四个技能扫描根、项目级/用户级安装路径与多 Agent 工作树规则。
+- `v2-fork.md`：按家的汇总链 `based_on`、分叉检测、写前守卫与字段级裁决。
+- `v2-platforms.md`：跨平台路径与字节规则（POSIX 路径、`core.autocrlf=false`、LF、原子写）。
+- `v2-stats.md`：本机成本统计记录（`stats/` JSONL）与周飙升保险丝/月度软上限（当前实现契约）。
+- `dsh-plugin-integration.md`：DSH 0.2.2+ 插件接线实战（`turn-stopping` 事件、`session.id` 与 `workingDirectory` 取法）。

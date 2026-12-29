@@ -1,4 +1,9 @@
-# 交接包模板
+# 交接包模板（历史参考，不再自动生成）
+
+> **说明**：这是 v1/v2 早期「交接包」格式的设计参考模板，当前 v3 代码不会生成、
+> 也不读取它（`relay init` 不会把本文件拷进 `.project-relay/`）。
+> 当前跨设备交接统一使用 `relay export-zip` / `relay import-zip`（见 `SKILL.md`
+> 「跨设备接力」和 `references/v2-sync.md`），接手核对用 `relay resume`。以下保留原文供参考：
 
 旧侧离开前生成，固定包含：
 

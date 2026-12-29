@@ -127,3 +127,31 @@ class TestDshStopHook(V3Base):
         result = flow.hook_stop(repo, agent='deepseek-harness', session='s1', card_text=CARD)
         self.assertTrue(result['card'].get('skipped'))
         self.assertTrue(result['capture'].get('skipped'))
+
+    def test_s4_hook_defaults_to_deepseek_harness_agent(self):
+        """S4: omitting --agent in hook stop writes into agents/deepseek-harness/."""
+        root = self.init()
+        card_file = Path(self.temp.name) / 'default-card.md'
+        card_file.write_text('默认归属测试：结论与待办。', encoding='utf-8')
+        code, text = self.cli('--root', root, 'hook', 'stop',
+                              '--session', 'dsh-default-sess',
+                              '--card-file', card_file)
+        self.assertEqual(2, code, text)  # enforce blocks on pending semantic as usual
+        dsh_dir = self.adir(root, 'deepseek-harness')
+        self.assertTrue((dsh_dir / 'sessions' / 'card-0001.md').is_file())
+        self.assertEqual(1, len(self.entries(root, 'deepseek-harness')))
+        # Python helper defaults also match DSH.
+        result = flow.hook_stop(root, session='dsh-default-sess')
+        self.assertFalse(result['capture'].get('skipped'))
+        self.assertIn('capture', result)
+
+    def test_s4_custom_card_cap_accepted_from_config(self):
+        """S4: plugin reading config cap produces cards Python accepts (no 超长 rejection)."""
+        root = self.init()
+        path = self.store_dir(root) / 'state' / 'config.json'
+        path.write_text(json.dumps({'session_card_char_cap': 500}), encoding='utf-8')
+        ok_card = '结论：' + '进展' * 100  # ~404 chars < 500
+        result = flow.hook_stop(root, agent='deepseek-harness', session='dsh-cap',
+                                card_text=ok_card)
+        self.assertNotIn('error', result['card'] or {}, result['card'])
+        self.assertTrue((self.adir(root, 'deepseek-harness') / 'sessions' / 'card-0001.md').is_file())

@@ -2018,7 +2018,7 @@ def _hook_command(toplevel, kind):
     return python + ' ' + script_lit + root_flag + ' hook ' + kind
 
 
-def hook_capture(cwd, agent='claude-code', session=None):
+def hook_capture(cwd, agent='deepseek-harness', session=None):
     """SessionStart hook: one capture into this agent's own raw/.
 
     Takes effect only inside a relay project; outside one it does nothing
@@ -2034,7 +2034,7 @@ def hook_capture(cwd, agent='claude-code', session=None):
     return capture(toplevel, agent, session=session)
 
 
-def hook_enforce(cwd, agent='claude-code', session=None):
+def hook_enforce(cwd, agent='deepseek-harness', session=None):
     """Pre- and post-compact hook: archive old entries of this agent.
 
     If no archive exists yet there is nothing to archive; the hook is
@@ -2065,7 +2065,7 @@ def hook_resume(cwd):
     return resume(toplevel)
 
 
-def hook_stop(cwd, agent='claude-code', session=None, card_text=None,
+def hook_stop(cwd, agent='deepseek-harness', session=None, card_text=None,
               card_usage=None):
     """Stop hook: capture, enforce, then optionally write one session card.
 

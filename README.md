@@ -84,6 +84,8 @@ python scripts/relay.py --root <项目根> recipe install --tool deepseek-harnes
 
 另有一个可选的 DSH 视图插件 `dsh-plugin/project-relay-view`：安装后左侧边栏多一个「Project Relay」总览入口，会话的视图标签也多个「Project Relay」页面，会话面板里有同名小节（显示状态、待办、会话卡与健康）。它不随 `recipe install` 复制，单独用 `dsh plugin --profile <profile> add <技能目录>/dsh-plugin/project-relay-view` 安装。
 
+也可以用 shell 一行脚本完成「clone/更新仓库 + 用户级安装」：`sh scripts/install.sh [--dir <克隆目录>]`（默认克隆到 `~/.local/share/project-relay`，再自动调用上面的 `init` 与 `recipe install --home "$HOME"` 装到 `~/.agents/skills/project-relay`）。
+
 ## 快速开始
 
 装好之后，平时就是说话，不用敲命令：
@@ -142,6 +144,20 @@ python3 scripts/relay.py import-zip --zip <文件.zip> --confirm
 ```
 
 完整命令列表见 `python3 scripts/relay.py --help`。
+
+## 规格文档索引（`references/`）
+
+| 文件 | 讲什么 |
+|---|---|
+| `v2-foundation.md` | 档案布局、项目身份与定位缓存、目标确认与收据链、原子写与文件锁 |
+| `v2-flow.md` | 流程命令、采集/汇总/卡片数据流、三刻度与防抖、注入预算、跨 Agent 核对 |
+| `v2-sync.md` | ZIP 导出导入、包格式与安全校验、质量闸门、合并规则与 `sync-resolve` |
+| `v2-boundaries.md` | 子模块跳过、零档案接手、非 Git 拒绝 init、指纹缓存与排除配置 |
+| `v2-paths.md` | DSH 技能扫描根与安装路径、多 Agent 分支与工作树规则 |
+| `v2-fork.md` | 汇总链 `based_on`、分叉检测与分支合并、字段级裁决 |
+| `v2-platforms.md` | 跨平台路径与字节规范（`core.autocrlf=false`、LF、符号链接防护） |
+| `v2-stats.md` | 成本统计记录（`stats/`）与周飙升保险丝 / 月度软上限（以当前代码为准） |
+| `dsh-plugin-integration.md` | DSH 0.2.2+ 钩子插件接线经验（会话 ID 与当前工作目录取法） |
 
 ## 边界
 

@@ -1478,7 +1478,7 @@ def _parser():
     hksub = hk.add_subparsers(dest='hook_command', required=True)
     hksub.add_parser('resume')
     hs = hksub.add_parser('stop')
-    hs.add_argument('--agent', default='claude-code')
+    hs.add_argument('--agent', default='deepseek-harness')
     hs.add_argument('--session')
     hs.add_argument('--card-file', help='DSH Stop 传入的 UTF-8 短卡正文')
     hs.add_argument('--llm-usage', help='JSON：{"calls":n,"input_tokens":n,"output_tokens":n}')

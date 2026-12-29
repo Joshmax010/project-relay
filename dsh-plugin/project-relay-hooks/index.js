@@ -154,37 +154,75 @@ function cutStart(text, limit) {
 // message is still too long, keep its start and its end -- the end is where
 // conclusions and next steps usually are -- and state how much was omitted.
 export function fitCardText(text, cap = CARD_CHAR_CAP) {
+  if (!Number.isInteger(cap) || cap <= 0) cap = CARD_CHAR_CAP
   if (typeof text !== 'string' || text.length <= cap) return text
   const shortened = shortenLinkTargets(text)
   if (shortened.length <= cap) return shortened
   const room = cap - 48
-  const headEnd = cutEnd(shortened, Math.floor(room * 0.6))
-  const tailStart = cutStart(shortened, shortened.length - (room - headEnd))
-  const head = shortened.slice(0, headEnd).trimEnd()
-  const tail = shortened.slice(tailStart).trimStart()
-  const marker = '\n\n…（原文共 ' + shortened.length + ' 字，中间省略 '
-    + (tailStart - headEnd) + ' 字）…\n\n'
-  const kept = head + marker + tail
-  return kept.length <= cap ? kept : head + marker + tail.slice(kept.length - cap).trimStart()
+  if (room >= 20) {
+    const headEnd = cutEnd(shortened, Math.floor(room * 0.6))
+    const tailStart = cutStart(shortened, shortened.length - (room - headEnd))
+    const head = shortened.slice(0, headEnd).trimEnd()
+    const tail = shortened.slice(tailStart).trimStart()
+    const marker = '\n\n…（原文共 ' + shortened.length + ' 字，中间省略 '
+      + (tailStart - headEnd) + ' 字）…\n\n'
+    const kept = head + marker + tail
+    if (kept.length <= cap) return kept
+    const budgetForTail = cap - head.length - marker.length
+    if (budgetForTail > 0) {
+      const rawTail = tail.slice(Math.max(0, tail.length - budgetForTail - 8)).trimStart()
+      const combined = head + marker + rawTail
+      if (combined.length <= cap) return combined
+    }
+    if (head.length + marker.length <= cap) return head + marker
+  }
+  // Fallback for tiny custom caps: cut within budget, never splitting a surrogate pair.
+  let end = Math.min(cap, shortened.length)
+  const code = end > 0 ? shortened.charCodeAt(end - 1) : 0
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1
+  return shortened.slice(0, Math.max(1, end))
 }
-function textFromBlocks(blocks) {
+
+// S4: honour a project's session_card_char_cap from
+// <root>/.project-relay/state/config.json instead of hard-coding 3000.
+// Walks upward from cwd to find .project-relay/state/config.json; falls back
+// to CARD_CHAR_CAP when absent, unreadable, or non-positive/non-integer.
+export function resolveCardCharCap(cwd) {
+  try {
+    let dir = path.resolve(cwd || process.cwd())
+    for (let depth = 0; depth < 40; depth += 1) {
+      const candidate = path.join(dir, '.project-relay', 'state', 'config.json')
+      if (fs.existsSync(candidate)) {
+        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8'))
+        const value = parsed && parsed.session_card_char_cap
+        if (Number.isInteger(value) && value > 0) return value
+        return CARD_CHAR_CAP
+      }
+      const parent = path.dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+  } catch {}
+  return CARD_CHAR_CAP
+}
+function textFromBlocks(blocks, cap = CARD_CHAR_CAP) {
   if (!Array.isArray(blocks)) return ''
   const text = blocks
     .filter((block) => block?.type === 'text' && typeof block.text === 'string')
     .map((block) => block.text)
     .join('\n')
     .trim()
-  return fitCardText(text)
+  return fitCardText(text, cap)
 }
 
 // Fallback only: materializes the session's whole event log, so it runs
 // at most when no turn/end payload text was ever captured for a session.
-function snapshotLastText(session) {
+function snapshotLastText(session, cap = CARD_CHAR_CAP) {
   const events = session && typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : []
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const event = events[i]
     if (event?.type !== 'assistant/message') continue
-    const text = textFromBlocks(event.data?.message?.content)
+    const text = textFromBlocks(event.data?.message?.content, cap)
     if (text) return text
   }
   return ''
@@ -193,10 +231,10 @@ function snapshotLastText(session) {
 // turn/end payloads carry the turn's assistant text; capturing it as
 // events stream by keeps card text O(1) per turn instead of rescanning
 // the full session history at every milestone.
-function payloadText(data) {
+function payloadText(data, cap = CARD_CHAR_CAP) {
   if (!data) return ''
-  if (typeof data.content === 'string') return fitCardText(data.content.trim())
-  return textFromBlocks(data.message?.content)
+  if (typeof data.content === 'string') return fitCardText(data.content.trim(), cap)
+  return textFromBlocks(data.message?.content, cap)
 }
 
 async function runRelay(ctx, cwd, args, text, cardFlag = '--card-file') {
@@ -260,22 +298,23 @@ export function apply(ctx, config = {}) {
   const counts = new Map()
   const lastText = new Map()
 
-  function latestText(sessionId, session) {
-    return lastText.get(sessionId) || snapshotLastText(session)
+  function latestText(sessionId, session, cap) {
+    return lastText.get(sessionId) || snapshotLastText(session, cap)
   }
 
   const turn = ctx.on('session/event', async (session, event) => {
     const sessionId = String(session.id)
     if (event?.type !== 'turn/end') return
-    const carried = payloadText(event.data)
+    const cwd = sessionCwd(ctx, session)
+    const cap = cwd ? resolveCardCharCap(cwd) : CARD_CHAR_CAP
+    const carried = payloadText(event.data, cap)
     if (carried) lastText.set(sessionId, carried)
     if (event.data?.reason?.kind !== 'completed') return
     const count = (counts.get(sessionId) || 0) + 1
     counts.set(sessionId, count)
     if (count % stageEveryTurns !== 0) return
-    const cwd = sessionCwd(ctx, session)
     if (!cwd) return
-    const text = latestText(sessionId, session)
+    const text = latestText(sessionId, session, cap)
     if (!text) return
     await runRelay(ctx, cwd, ['hook', 'stage', '--agent', agent, '--session', sessionId], text, '--file')
   })
@@ -300,7 +339,8 @@ export function apply(ctx, config = {}) {
       }
       // Empty card text must not skip the stop: relay hook stop still
       // runs capture/enforce and simply writes no card.
-      const text = latestText(sessionId, session)
+      const cap = resolveCardCharCap(cwd)
+      const text = latestText(sessionId, session, cap)
       await runRelay(ctx, cwd, ['hook', 'stop', '--agent', agent, '--session', sessionId], text)
     } catch (error) {
       logWarn(ctx, 'project-relay: hook stop failed: ' + String(error))

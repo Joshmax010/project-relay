@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { apply, fitCardText } from '../dsh-plugin/project-relay-hooks/index.js'
+import { apply, fitCardText, resolveCardCharCap } from '../dsh-plugin/project-relay-hooks/index.js'
 
 // import.meta.dirname needs Node 20.11+, but the package supports Node 18.
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -190,6 +190,34 @@ function makeCtx(cwd, warnings) {
   // Both text sources go through the fitter; no call site hard-cuts any more.
   const pluginSource = fs.readFileSync(path.join(pluginDir, 'index.js'), 'utf8')
   assert.ok(!pluginSource.includes('.slice(0, 3000)'), 'no call site may hard-cut at the cap')
+
+  // S4: custom caps from config must be honoured too.
+  for (const smallCap of [1500, 200, 20]) {
+    const smallFitted = fitCardText(plain, smallCap)
+    assert.ok(smallFitted.length <= smallCap, 'custom cap ' + smallCap + ' respected, got ' + smallFitted.length)
+    assert.ok(Buffer.from(smallFitted, 'utf8').toString('utf8') === smallFitted, 'no lone surrogate for cap ' + smallCap)
+    const emojiSmall = fitCardText('😀'.repeat(300), smallCap)
+    assert.ok(emojiSmall.length <= smallCap, 'emoji fits custom cap ' + smallCap)
+  }
+}
+
+// --- Scenario 5 (S4): card char cap is read from project config.json ---
+{
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-plugin-cap-'))
+  try {
+    assert.equal(resolveCardCharCap(proj), 3000, 'falls back to 3000 when no config exists')
+    const cfgDir = path.join(proj, '.project-relay', 'state')
+    fs.mkdirSync(cfgDir, { recursive: true })
+    fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ session_card_char_cap: 1200 }), 'utf8')
+    const nested = path.join(proj, 'sub', 'dir')
+    fs.mkdirSync(nested, { recursive: true })
+    assert.equal(resolveCardCharCap(nested), 1200, 'reads session_card_char_cap walking up from nested cwd')
+    assert.equal(fitCardText('长'.repeat(5000), resolveCardCharCap(nested)).length <= 1200, true)
+    fs.writeFileSync(path.join(cfgDir, 'config.json'), '{bad json', 'utf8')
+    assert.equal(resolveCardCharCap(nested), 3000, 'falls back to 3000 on broken json instead of throwing')
+  } finally {
+    fs.rmSync(proj, { recursive: true, force: true })
+  }
 }
 
 console.log('dsh plugin tests OK')

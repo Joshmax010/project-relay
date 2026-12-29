@@ -18,10 +18,13 @@
 `relay resume [--full]`、`relay hook resume|stop`、`relay stack/outlook [--set]`、
 `relay agent-goal --agent <家> [--set/--file]`、`relay log --agent <家>`。
 
-已删的命令：`pack`、`unpack`、`sync-setup`、`sync-claim`、`sync-rollback`、
+已删的 CLI 子命令：`pack`、`unpack`、`sync-setup`、`sync-claim`、`sync-rollback`、
 `sync-status`、`backfill`、`promote`、`accept`、`sync-accept`、`handoff`、
 `migrate-key`、`split`、`fork`、`stats`、`where`。交接只走 `export-zip` /
 `import-zip`（见 `references/v2-sync.md`）。
+其中 `stats` 仅指独立的 CLI 统计报告命令；统计记录模块 `scripts/relay_stats.py`
+（4 类 JSONL 计数行与周飙升/月度软上限成本保险丝）仍由 `relay_flow.py` 在采集、
+汇总、写卡、`resume` 和 `panel-data` 中内部调用，详见 `references/v2-stats.md`。
 
 ## 数据流
 

@@ -2,8 +2,14 @@
 
 > 实现：`scripts/relay.py`（标准库 only）。v3 本版只留 DeepSeek Harness 与 ZIP 交接；
 > v1 人审工具（`relayctl.py`、`init_project.py`）、Git 打包、服务器载体、
-> 文件夹载体、回溯建档、晋升通道、Cursor 解析器、插件市场、pip 打包、
-> 一键安装脚本、accept/sync-accept 验收脚本已全部删除，不在本片范围。
+> 文件夹载体、回溯建档、晋升通道、Cursor 解析器、插件市场、PyPI 发布打包、
+> accept/sync-accept 验收脚本已全部删除，不在本片范围。
+> 注意：仓库内**仍保留** shell 入口 `scripts/install.sh`——它只是一个薄封装，
+> 负责把本仓库 clone / `git pull --ff-only` 到 `~/.local/share/project-relay`
+> （可用 `--dir` / `RELAY_DIR` 指定），然后调用 `relay.py init` 和
+> `recipe install --tool deepseek-harness --home "$HOME"` 把技能装到
+> `~/.agents/skills/project-relay`。它替代的是手工 clone + recipe install 这几步，
+> 与上面删除的 v1 旧安装/同步脚本不是一回事。
 
 ## 记忆仓
 
