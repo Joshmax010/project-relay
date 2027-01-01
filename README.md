@@ -28,7 +28,7 @@ Project Relay 是一个 Agent Skill（见 [SKILL.md](SKILL.md)），配一套命
   agents/deepseek-harness/                     # DSH 自己的记忆、改动记录、日志、待办
 ```
 
-外层是总目标与总记忆，要精简：Agent 每轮不许直接写，只在目标确认或新 Agent 加入时才改。总记忆由 resume 从各家文件里现算出来。DSH 只写 `agents/deepseek-harness/`，同一家开两个会话同时写时用小文件锁排队。
+外层是总目标与总记忆，要精简：Agent 每轮不许直接写，只在目标确认或新 Agent 加入时才改。总记忆由 resume 从各家文件里现算出来。DSH 只写 `agents/deepseek-harness/`，同一家开两个会话同时写时用小文件锁排队（非阻塞轮询，默认 30 秒超时并给出明确报错）。
 
 ## 项目身份证与定位
 
@@ -85,6 +85,8 @@ python scripts/relay.py --root <项目根> recipe install --tool deepseek-harnes
 另有一个可选的 DSH 视图插件 `dsh-plugin/project-relay-view`：安装后左侧边栏多一个「Project Relay」总览入口，会话的视图标签也多个「Project Relay」页面，会话面板里有同名小节（显示状态、待办、会话卡与健康）。它不随 `recipe install` 复制，单独用 `dsh plugin --profile <profile> add <技能目录>/dsh-plugin/project-relay-view` 安装。
 
 也可以用 shell 一行脚本完成「clone/更新仓库 + 用户级安装」：`sh scripts/install.sh [--dir <克隆目录>]`（默认克隆到 `~/.local/share/project-relay`，再自动调用上面的 `init` 与 `recipe install --home "$HOME"` 装到 `~/.agents/skills/project-relay`）。
+
+官方安装方式只有上面的源码 clone + `recipe install`（或 `install.sh` 薄封装），项目不发布到 PyPI。`pyproject.toml` 仅为本地开发与打包元数据保留：若自行执行 `pip install .`，打包清单已包含全部 `relay*.py`、`SKILL.md`、模板、插件、`scripts/install.sh` 与 `references/*.md`，但日常安装与升级仍建议走源码方式。
 
 ## 快速开始
 

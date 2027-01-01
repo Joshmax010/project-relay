@@ -54,6 +54,36 @@ class TestSkillDistribution(V3Base):
             with mock.patch.object(flow, '_HERE', scripts),                     mock.patch.object(flow, '_data_roots', return_value=[]):
                 self.assertEqual(plugin.resolve(), flow._plugin_hook_source().resolve())
 
+    def test_copy_skill_payload_reads_pip_data_references(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_scripts = root / 'site-packages' / 'scripts'
+            fake_scripts.mkdir(parents=True)
+            fake_engine = fake_scripts.parent / 'project_relay_data'
+            # Simulate pip layout where scripts are py-modules and refs live in data-files.
+            real_scripts = Path(flow.__file__).resolve().parent
+            for name in flow._SKILL_SCRIPT_FILES:
+                (fake_scripts / name).write_bytes((real_scripts / name).read_bytes())
+            data_root = root / 'data'
+            refs = data_root / 'share' / 'project-relay' / 'references'
+            refs.mkdir(parents=True)
+            (refs / 'v2-flow.md').write_text('# flow ref\n', encoding='utf-8')
+            plugin = data_root / 'share' / 'project-relay' / 'dsh-plugin' / 'project-relay-hooks'
+            plugin.mkdir(parents=True)
+            (plugin / 'package.json').write_text('{}', encoding='utf-8')
+            target = root / 'skill'
+
+            def fake_get_path(key, scheme=None):
+                return str(data_root)
+
+            with mock.patch.object(flow, '_HERE', fake_scripts), \
+                    mock.patch.object(flow, 'RELAY_SKILL_TEXT', '---\nname: project-relay\n---\n'), \
+                    mock.patch.object(flow.relay, 'TEMPLATES_DIR', real_scripts.parent / 'assets' / 'template-v2'), \
+                    mock.patch.object(flow.sysconfig, 'get_path', side_effect=fake_get_path):
+                flow._copy_skill_payload(target)
+            self.assertEqual('# flow ref\n',
+                             (target / 'references' / 'v2-flow.md').read_text(encoding='utf-8'))
+
     def test_init_repair_refreshes_manifest_after_schema_upgrade(self):
         root = self.init()
         store = self.store_dir(root)

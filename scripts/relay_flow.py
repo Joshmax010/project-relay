@@ -2005,6 +2005,13 @@ def _plugin_hook_source():
     return None
 
 
+def _references_source_dirs():
+    dirs = [_HERE.parent / 'references']
+    for data_root in _data_roots():
+        dirs.append(data_root / 'share' / 'project-relay' / 'references')
+    return dirs
+
+
 def _skill_payload_missing(skill_dir):
     root = Path(skill_dir)
     return [rel for rel in _SKILL_REQUIRED if not (root / rel).is_file()]
@@ -2033,14 +2040,14 @@ def _copy_skill_payload(skill_dir):
         for source in sorted(Path(relay.TEMPLATES_DIR).iterdir()):
             if source.is_file():
                 atomic(assets_dir / source.name, source.read_bytes())
-    # Reference docs are optional (a pip-installed engine may not ship the
-    # checkout's references directory); copy them when present.
-    refs_src = _HERE.parent / 'references'
-    if refs_src.is_dir():
-        refs_dst = skill_dir / 'references'
-        refs_dst.mkdir(parents=True, exist_ok=True)
-        for source in sorted(refs_src.glob('*.md')):
-            atomic(refs_dst / source.name, source.read_bytes())
+    # Reference docs live beside the checkout/skill or under pip data-files.
+    for refs_src in _references_source_dirs():
+        if refs_src.is_dir():
+            refs_dst = skill_dir / 'references'
+            refs_dst.mkdir(parents=True, exist_ok=True)
+            for source in sorted(refs_src.glob('*.md')):
+                atomic(refs_dst / source.name, source.read_bytes())
+            break
     for name in ('README.md', 'LICENSE'):
         source = _HERE.parent / name
         if source.is_file():

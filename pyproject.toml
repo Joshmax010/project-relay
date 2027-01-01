@@ -37,6 +37,18 @@ py-modules = [
 # that path when the repo checkout is not around the installed module.
 [tool.setuptools.data-files]
 "share/project-relay" = ["SKILL.md"]
+"share/project-relay/scripts" = ["scripts/install.sh"]
+"share/project-relay/references" = [
+    "references/dsh-plugin-integration.md",
+    "references/v2-boundaries.md",
+    "references/v2-flow.md",
+    "references/v2-fork.md",
+    "references/v2-foundation.md",
+    "references/v2-paths.md",
+    "references/v2-platforms.md",
+    "references/v2-stats.md",
+    "references/v2-sync.md",
+]
 "share/project-relay/dsh-plugin/project-relay-hooks" = [
     "dsh-plugin/project-relay-hooks/README.md",
     "dsh-plugin/project-relay-hooks/cordis.patch.yml",

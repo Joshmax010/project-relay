@@ -132,6 +132,20 @@ class TestDshRecipe(unittest.TestCase):
             self.assertTrue((relay.TEMPLATES_DIR / template).is_file(),
                             'template missing at runtime: ' + template)
 
+    def test_pyproject_covers_all_modules_refs_and_skill_scripts(self):
+        from v3_helpers import flow
+        pyproject = (SKILL / 'pyproject.toml').read_text(encoding='utf-8')
+        py_modules_block = pyproject.split('py-modules = [', 1)[1].split(']', 1)[0]
+        for p in sorted((SKILL / 'scripts').glob('relay*.py')):
+            self.assertIn('"%s"' % p.stem, py_modules_block,
+                          'pyproject py-modules missing ' + p.stem)
+        for name in flow._SKILL_SCRIPT_FILES:
+            self.assertIn('"%s"' % Path(name).stem, py_modules_block)
+        for p in sorted((SKILL / 'references').glob('*.md')):
+            self.assertIn('references/' + p.name, pyproject,
+                          'pyproject data-files missing reference ' + p.name)
+        self.assertIn('"scripts/install.sh"', pyproject)
+
     def test_cli_choices_accept_deepseek_harness(self):
         from v3_helpers import relay
         import contextlib

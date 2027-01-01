@@ -130,6 +130,38 @@ class TestStoreLock(V3Base):
                 lock.__enter__()
         self.assertIsNone(lock._fh)
 
+    def test_real_contention_times_out_with_relay_error(self):
+        path = Path(self.temp.name) / 'held.lock'
+        with relay._StoreLock(path):
+            other = relay._StoreLock(path, timeout=0.2)
+            start = time.monotonic()
+            with self.assertRaises(relay.RelayError) as ctx:
+                other.__enter__()
+            self.assertLess(time.monotonic() - start, 5.0)
+        self.assertIn('写锁超时', str(ctx.exception))
+        self.assertIsNone(other._fh)
+
+    def test_polling_retries_on_contention_errno(self):
+        import errno
+        lock = relay._StoreLock(Path(self.temp.name) / 'retry.lock', timeout=0.2)
+        with mock.patch.object(lock, '_try_acquire',
+                               side_effect=OSError(errno.EAGAIN, 'busy')) as acq:
+            with self.assertRaises(relay.RelayError):
+                lock.__enter__()
+        self.assertGreater(acq.call_count, 1)
+        self.assertIsNone(lock._fh)
+
+    def test_non_contention_oserror_not_retried(self):
+        import errno
+        lock = relay._StoreLock(Path(self.temp.name) / 'enospc.lock', timeout=30)
+        with mock.patch.object(lock, '_try_acquire',
+                               side_effect=OSError(errno.ENOSPC, 'full')) as acq:
+            with self.assertRaises(OSError) as ctx:
+                lock.__enter__()
+        self.assertEqual(errno.ENOSPC, ctx.exception.errno)
+        self.assertEqual(1, acq.call_count)
+        self.assertIsNone(lock._fh)
+
 
 class TestConfigValidation(V3Base):
     def test_bad_known_values_raise_relay_error(self):

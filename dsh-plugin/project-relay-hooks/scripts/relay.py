@@ -27,6 +27,7 @@
 import argparse
 import datetime as dt
 import difflib
+import errno
 import hashlib
 import importlib.util
 import json
@@ -39,6 +40,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import time
 import uuid
 from pathlib import Path, PurePosixPath
 
@@ -603,28 +605,57 @@ def _store_exists(toplevel):
         return False
 
 
+LOCK_TIMEOUT_SECONDS = 30.0
+_LOCK_RETRY_INTERVAL = 0.05
+
+
 class _StoreLock:
     """排他文件锁：同一份档案同时只许一个写者。
 
     外层一把（.project-relay/.write.lock），各家目录各一把
     （agents/<agent>/.write.lock）。不同 Agent 写不同目录互不阻塞；
     同一个 Agent 开两个会话同时写自己那份，在该目录的锁上排队。
-    锁是阻塞的，写路径上不设超时；跨设备合并不上的情况走分叉检测
-    与合并兜底，不走锁。"""
+    Windows 用 LK_NBLCK、POSIX 用 LOCK_NB 轮询，默认 30 秒超时后抛
+    RelayError（跨平台行为一致，不再依赖 LK_LOCK 隐式的约 10 秒重试）。
+    跨设备合并不上的情况走分叉检测与合并兜底，不走锁。"""
 
-    def __init__(self, lock_path):
+    def __init__(self, lock_path, timeout=LOCK_TIMEOUT_SECONDS):
         self.path = Path(lock_path)
+        self.timeout = timeout
         self._fh = None
+
+    def _try_acquire(self, fh):
+        if os.name == 'nt':
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def __enter__(self):
         self._fh = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fh = open(self.path, 'a+')
+        deadline = time.monotonic() + max(0.0, float(self.timeout))
+        contention_errnos = {errno.EACCES, errno.EAGAIN, errno.EBUSY}
+        if hasattr(errno, 'EWOULDBLOCK'):
+            contention_errnos.add(errno.EWOULDBLOCK)
         try:
-            if os.name == 'nt':
-                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
-            else:
-                fcntl.flock(fh, fcntl.LOCK_EX)
+            while True:
+                try:
+                    self._try_acquire(fh)
+                    break
+                except BlockingIOError:
+                    contended = True
+                except OSError as exc:
+                    contended = (exc.errno in contention_errnos
+                                 or getattr(exc, 'winerror', None) in (32, 33, 36))
+                    if not contended:
+                        raise
+                if time.monotonic() >= deadline:
+                    raise RelayError(
+                        '获取档案写锁超时（%.0f 秒）：%s（另一进程可能正在写入，'
+                        '请稍后重试）' % (float(self.timeout), self.path))
+                time.sleep(min(_LOCK_RETRY_INTERVAL,
+                               max(0.0, deadline - time.monotonic())))
         except BaseException:
             # 加锁失败不能让文件句柄悬空：否则 __exit__ 或下一次 __enter__
             # 会拿到一个没锁住、也没关掉的句柄。
@@ -657,8 +688,9 @@ def outer_lock(store_dir):
     """档案级写锁：跨 Agent 的整档案事务都拿它。
 
     目标确认、新 Agent 加入、resume 写 state.md 这类外层写入要拿；
-    capture/summarize 与 export-zip/import-zip 也整段持有，确保压缩包
-    落盘和任何档案写入不会交错。单 Agent 自己的目录锁仍在其内层。
+    write_session_card、capture、summarize 与 export-zip/import-zip（confirm）
+    也整段持有，确保压缩包落盘和任何档案写入不会交错。单 Agent 自己的
+    目录锁仍在其内层（enforce 只拿 agent_lock）。锁默认 30 秒超时。
     """
     return _StoreLock(Path(store_dir) / '.write.lock')
 
