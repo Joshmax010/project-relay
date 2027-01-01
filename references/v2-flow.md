@@ -1,6 +1,12 @@
 # project-relay v3 流程片
 
-> 实现：`scripts/relay_flow.py`（标准库 only），命令经 `scripts/relay.py` 分发。
+> 实现：`scripts/relay_flow.py` 门面（标准库 only，re-export 全部原有符号）加同目录子模块
+> `relay_flow_common.py`（常量/配置/脱敏/预算）、`relay_cards.py`（会话卡/记忆事实/状态区）、
+> `relay_capture.py`（采集/队列/快照/enforce）、`relay_doctor.py`（体检/面板/跨家核对）、
+> `relay_recipe.py`（DSH 技能安装卸载）、`relay_summary.py`（汇总/恢复）、
+> `relay_inject.py`（注入预算与注入），命令经 `scripts/relay.py` 分发。
+> 门面与各子模块经 `relay.load_sibling()` 共享 `sys.modules` 单实例；改动后须运行
+> `python scripts/sync_mirrors.py` 同步插件镜像（`_SKILL_SCRIPT_FILES` 与 `pyproject.toml` 已含全部模块）。
 > 地基片见 `references/v2-foundation.md`；本片不改地基片的命令与语义，
 > 只在它上面长流程。v3 按 Agent 分家写记忆，汇总、接手、合并都按家走。
 

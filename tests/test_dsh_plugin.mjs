@@ -70,6 +70,13 @@ function makeCtx(cwd, warnings) {
   const pairs = [
     ['scripts/relay.py', 'scripts/relay.py'],
     ['scripts/relay_flow.py', 'scripts/relay_flow.py'],
+    ['scripts/relay_flow_common.py', 'scripts/relay_flow_common.py'],
+    ['scripts/relay_cards.py', 'scripts/relay_cards.py'],
+    ['scripts/relay_capture.py', 'scripts/relay_capture.py'],
+    ['scripts/relay_doctor.py', 'scripts/relay_doctor.py'],
+    ['scripts/relay_recipe.py', 'scripts/relay_recipe.py'],
+    ['scripts/relay_inject.py', 'scripts/relay_inject.py'],
+    ['scripts/relay_summary.py', 'scripts/relay_summary.py'],
     ['scripts/relay_fork.py', 'scripts/relay_fork.py'],
     ['scripts/relay_stats.py', 'scripts/relay_stats.py'],
     ['scripts/relay_sync.py', 'scripts/relay_sync.py'],

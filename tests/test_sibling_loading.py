@@ -86,6 +86,24 @@ class TestSiblingLoading(V3Base):
                     relay.load_sibling('relay_broken_tmp')
             self.assertNotIn('relay_broken_tmp', sys.modules)
 
+    def test_s7_split_submodules_share_single_instances(self):
+        pairs = [
+            ('relay_flow_common', 'load_config'),
+            ('relay_cards', 'write_session_card'),
+            ('relay_capture', 'capture'),
+            ('relay_doctor', 'doctor'),
+            ('relay_recipe', 'install_deepseek_harness'),
+            ('relay_summary', 'summarize'),
+            ('relay_inject', 'inject'),
+        ]
+        for mod_name, attr in pairs:
+            sub = relay.load_sibling(mod_name)
+            self.assertIs(sub.relay, relay, mod_name)
+            self.assertIs(getattr(flow, attr), getattr(sub, attr), attr)
+        for filename in flow._SKILL_SCRIPT_FILES:
+            self.assertTrue((Path(flow.__file__).resolve().parent / filename).is_file(),
+                            filename)
+
     def _write_card(self):
         p = Path(self.temp.name) / 'card.md'
         p.write_text('阶段结论：测试模块加载唯一性。', encoding='utf-8')

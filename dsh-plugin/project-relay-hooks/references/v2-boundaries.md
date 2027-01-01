@@ -13,7 +13,7 @@
   1. 采集事实文本：`capture` 的缺口行后写「子模块 <路径> 未深入（指针 <sha>）」；
   2. 基线快照：`agents/<家>/state/baseline.json` 的快照含 gaps。
 - 命令：无新增命令。回归：v3 套件暂无子模块专项测试（代码在 snapshot_v2
-  里跳过 gitlink，见 relay_flow.py 约 943 行）；补测试是后续工作。
+  里跳过 gitlink，见 `scripts/relay_capture.py` 的 `snapshot_v2`）；补测试是后续工作。
 
 ## 3.6.2 零档案启动（zero-archive start）
 

@@ -25,11 +25,18 @@ relay = "relay:main"
 package-dir = {"" = "scripts"}
 py-modules = [
     "relay",
+    "relay_capture",
+    "relay_cards",
+    "relay_doctor",
     "relay_flow",
+    "relay_flow_common",
     "relay_fork",
+    "relay_inject",
+    "relay_recipe",
     "relay_stats",
+    "relay_summary",
     "relay_sync",
-    "relay_work",
+    "relay_work"
 ]
 
 # The archive skeletons `relay init` copies (assets/template-v2). Installed
